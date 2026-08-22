@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.4 — stable single-instance startup and shutdown
+
+- Added a per-user single-instance guard so launching ArcherPlan again restores the existing window instead of creating a blank second WebView2 host.
+- Added a local-port fallback from 4173 through 4183 so another local process cannot leave the app on a blank page.
+- Disabled .NET trimming for the WinForms host, removing the trimmed `Interop.UiaCore` teardown failure reported when closing the EXE.
+
 ## 0.19.3 — faster Course Finder and smaller release
 
 - Added bounded Course Finder and Advanced Search rendering with progressive “Load more” controls, preventing a 1,280-section DOM burst when clearing search.

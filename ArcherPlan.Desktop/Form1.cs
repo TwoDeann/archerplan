@@ -13,7 +13,7 @@ namespace ArcherPlan.Desktop;
 public sealed class Form1 : Form
 {
     private readonly string _root = AppContext.BaseDirectory;
-    private readonly HttpListener _listener = new();
+    private HttpListener? _listener;
     private readonly HttpClient _http = new();
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill };
     private readonly Panel _contentSurface = new() { BackColor = Color.FromArgb(3, 24, 20) };
@@ -28,10 +28,11 @@ public sealed class Form1 : Form
     private CoreWebView2Environment? _environment;
     private string _enlistmentStatus = "window-unknown";
     private bool _quitRequested;
+    private string _localAppOrigin = "http://127.0.0.1:4173";
 
     public Form1()
     {
-        Text = "ArcherPlan — DLSU Enlistment Companion";
+        Text = Program.WindowTitle;
         MinimumSize = new Size(1120, 720);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(4, 16, 15);
@@ -90,16 +91,30 @@ public sealed class Form1 : Form
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
         _shutdown.Cancel();
-        _listener.Close();
+        _listener?.Close();
         _portal?.Dispose();
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == Program.ShowExistingMessage)
+        {
+            RestoreFromTray();
+            return;
+        }
+
+        base.WndProc(ref m);
     }
 
     private async void FormLoaded(object? sender, EventArgs e)
     {
         try
         {
-            _listener.Prefixes.Add("http://127.0.0.1:4173/");
-            _listener.Start();
+            if (!TryStartLocalServer())
+            {
+                MessageBox.Show(this, "ArcherPlan could not reserve a local app port. Close the other ArcherPlan process, then try again.", "ArcherPlan startup error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
             _ = Task.Run(() => ServeLoopAsync(_shutdown.Token));
             var userData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ArcherPlan", "WebView2");
             _environment = await CoreWebView2Environment.CreateAsync(null, userData);
@@ -110,7 +125,7 @@ public sealed class Form1 : Form
             _webView.CoreWebView2.WebMessageReceived += HandleWebMessage;
             _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
             _webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
-            _webView.Source = new Uri("http://127.0.0.1:4173/");
+            _webView.Source = new Uri($"{_localAppOrigin}/");
             await Task.Delay(450);
             await _portal.InitializeAsync();
         }
@@ -118,6 +133,28 @@ public sealed class Form1 : Form
         {
             MessageBox.Show(this, ex.Message, "ArcherPlan startup error", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    private bool TryStartLocalServer()
+    {
+        for (var port = 4173; port <= 4183; port++)
+        {
+            var listener = new HttpListener();
+            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            try
+            {
+                listener.Start();
+                _listener = listener;
+                _localAppOrigin = $"http://127.0.0.1:{port}";
+                return true;
+            }
+            catch (HttpListenerException)
+            {
+                listener.Close();
+            }
+        }
+
+        return false;
     }
 
     private async void HandleWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -229,7 +266,9 @@ public sealed class Form1 : Form
         while (!cancellationToken.IsCancellationRequested)
         {
             HttpListenerContext? context = null;
-            try { context = await _listener.GetContextAsync(); }
+            var listener = _listener;
+            if (listener is null) break;
+            try { context = await listener.GetContextAsync(); }
             catch when (cancellationToken.IsCancellationRequested) { break; }
             catch { continue; }
             _ = Task.Run(() => HandleRequestAsync(context), cancellationToken);

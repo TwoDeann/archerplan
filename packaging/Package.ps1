@@ -1,7 +1,7 @@
 param(
   [string]$Configuration = "Release",
   [string]$Runtime = "win-x64",
-  [string]$Version = "0.19.3"
+  [string]$Version = "0.19.4"
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,9 +35,7 @@ dotnet publish (Join-Path $root "ArcherPlan.Desktop\ArcherPlan.Desktop.csproj") 
   -p:Version=$Version `
   -p:DebugType=None `
   -p:DebugSymbols=false `
-  -p:PublishTrimmed=true `
-  -p:TrimMode=partial `
-  -p:_SuppressWinFormsTrimError=true `
+  -p:PublishTrimmed=false `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:IncludeAllContentForSelfExtract=true `
