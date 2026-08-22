@@ -104,7 +104,6 @@ h2 { font-family: "Space Grotesk", sans-serif; font-size: 15px; letter-spacing: 
 .status-icon { width: 27px; height: 27px; display: grid; place-items: center; border-radius: 9px; font-size: 14px; }
 .status-icon.blue { color: var(--blue-soft); background: rgba(93,141,255,.13); }
 .status-icon.green { color: var(--green); background: rgba(84,221,176,.11); }
-.status-icon.violet { color: var(--violet); background: rgba(176,140,255,.12); }
 .status-label, .metric-title { display: block; color: var(--muted-2); font-size: 9px; font-weight: 700; letter-spacing: .1em; }
 .status-item strong { display: block; margin-top: 4px; color: #dbe7f9; font-size: 11px; font-weight: 600; }
 .status-divider { width: 1px; height: 27px; margin: 0 25px; background: var(--line); }
@@ -414,9 +413,6 @@ html, body { scrollbar-color: rgba(70, 174, 126, .55) rgba(4, 35, 28, .55); scro
 .term-tab.active { background: linear-gradient(135deg, #0b9b63, #087147); }
 .status-strip { background: linear-gradient(90deg, rgba(9,74,54,.46), rgba(7,38,31,.92)); }
 .status-icon.blue, .status-icon.green { color: #72e0b0; background: rgba(53,201,139,.11); }
-.status-icon.violet { color: var(--dlsu-gold); background: rgba(232,197,71,.1); }
-.source-status { min-width: 218px; }
-.curriculum-pulse { background: var(--dlsu-gold); box-shadow: 0 0 9px rgba(232,197,71,.45); }
 .metric-card { background: linear-gradient(145deg, rgba(12,53,43,.86), rgba(8,37,31,.9)); }
 .metric-card.highlight { background: linear-gradient(140deg, rgba(13,102,72,.48), rgba(8,45,36,.88)); border-color: rgba(53,201,139,.26); }
 .panel { background: linear-gradient(145deg, rgba(12,53,43,.96), rgba(7,34,29,.97)); }

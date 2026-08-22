@@ -23,7 +23,7 @@ ArcherPlan is a Windows desktop companion for planning a DLSU incoming-term sche
 
 ## Run the packaged desktop app
 
-1. Extract `ArcherPlan-0.19.0-win-x64.zip`.
+1. Extract `ArcherPlan-0.19.1-win-x64.zip`.
 2. Confirm WebView2 Evergreen Runtime is installed.
 3. Run `ArcherPlan.Desktop.exe`.
 4. Use the tray icon to reopen or quit ArcherPlan.

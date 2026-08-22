@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.1 — compact schedule status
+
+- Removed the large Live Sources block from the weekly schedule status strip.
+- Kept connection diagnostics in Settings and made background status updates tolerant of the compact layout.
+- Added a regression contract for the two-item status strip.
+
 ## 0.19.0 — project cleanup and release packaging
 
 - Added a documented desktop architecture and repeatable development/release workflow.

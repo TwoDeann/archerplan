@@ -60,6 +60,7 @@ let autoEnlistLastCheck = 0;
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
+const setText = (selector, value) => { const node = $(selector); if (node) node.textContent = value; };
 
 try {
   const cachedArcherEye = JSON.parse(localStorage.getItem("archerplan.archerEyeCache") || "{}");
@@ -285,7 +286,7 @@ function applySessionState(result) {
   $("#signinGate").classList.toggle("signed-in", connected);
   $("#landingStatus").textContent = connected ? "Saved Archers Hub session restored." : "Sign in to load your incoming-term courses.";
   $(".signin-state").classList.toggle("connected", connected);
-  $("#archerHubConnection").textContent = connected ? "Direct Archers Hub connection" : "Sign-in required";
+  setText("#archerHubConnection", connected ? "Direct Archers Hub connection" : "Sign-in required");
   $("#connectHubLabel").textContent = connected ? "Archers Hub connected" : "Connect Archers Hub";
   if (!connected) { activeAccount = null; bootstrappedAccountId = ""; courseSuggestions = []; classCatalog = []; termCatalogs.incoming = []; planOccurrences = []; renderCalendar(); renderClassList(); return; }
   const account = { id: result.account?.id || "dlsu-student", name: result.account?.name || "DLSU Student", profileKey: result.account?.profileKey || "Default" };
@@ -825,7 +826,7 @@ async function requestCourseSearch(query = searchQuery, courseCreationId = "") {
   const serial = ++courseSearchSerial;
   finderLoading = true;
   renderClassList();
-  $("#archerHubConnection").textContent = "Searching DLSU Course Finder";
+  setText("#archerHubConnection", "Searching DLSU Course Finder");
   try {
     const response = await fetch(`/api/coursefinder/search?q=${encodeURIComponent(requestedQuery)}&courseId=${encodeURIComponent(courseCreationId)}`, { cache: "no-store" });
     const result = await response.json();
@@ -834,7 +835,7 @@ async function requestCourseSearch(query = searchQuery, courseCreationId = "") {
   } catch {
     if (serial !== courseSearchSerial) return;
     finderLoading = false;
-    $("#archerHubConnection").textContent = "Course Finder request failed";
+    setText("#archerHubConnection", "Course Finder request failed");
     renderClassList();
   }
 }
@@ -842,7 +843,7 @@ async function requestCourseSearch(query = searchQuery, courseCreationId = "") {
 function applyCurriculumResult(result) {
   if (!result?.ok) {
     curriculumLive = false;
-    $("#curriculumConnection").textContent = result?.message || "Curriculum sign-in required";
+    setText("#curriculumConnection", result?.message || "Curriculum sign-in required");
     return;
   }
   curriculumCourses = result.courses || [];
@@ -861,8 +862,8 @@ function applyCurriculumResult(result) {
   if (!Number.isFinite(Number(savedCalculator.currentTermUnits))) $("#currentTermUnits").value = String(curriculumSummary.currentTermUnits);
   curriculumLive = true;
   const eligible = curriculumCourses.filter((item) => item.eligible);
-  $("#curriculumConnection").textContent = `${eligible.length} eligible · ${curriculumSummary.currentTermUnits} current-term units`;
-  $("#archerHubConnection").textContent = "Archers Hub connected";
+  setText("#curriculumConnection", `${eligible.length} eligible · ${curriculumSummary.currentTermUnits} current-term units`);
+  setText("#archerHubConnection", "Archers Hub connected");
   renderPrerequisiteResults(false);
 }
 
@@ -873,7 +874,7 @@ function applyCourseFinderResult(result, courseSelected = false) {
     courseCatalogLoaded = false;
     classCatalog = [];
     termCatalogs.incoming = [];
-    $("#archerHubConnection").textContent = result?.status === "authentication-required" ? "Sign-in required" : "Course Finder unavailable";
+    setText("#archerHubConnection", result?.status === "authentication-required" ? "Sign-in required" : "Course Finder unavailable");
     $("#courseFinderFooter").textContent = result?.message || "Connect the signed-in Archers Hub session.";
     renderClassList();
     return;
@@ -883,7 +884,7 @@ function applyCourseFinderResult(result, courseSelected = false) {
   courseSuggestions = Array.isArray(result.suggestions) ? result.suggestions : courseDirectory.slice(0, 8);
   courseCatalogLoaded = !searchQuery.trim() && !courseSelected;
   mergeCourseFinderOfferings(result.offerings || []);
-  $("#archerHubConnection").textContent = "Archers Hub live";
+  setText("#archerHubConnection", "Archers Hub live");
   $("#courseFinderFooter").textContent = `${result.offerings?.length || 0} live section(s) · curriculum markers applied · ${result.term?.name || "incoming term"} · drop scheduled classes here to remove them`;
   if (result.term?.name) termLabels.incoming = result.term.name;
 }
@@ -914,7 +915,7 @@ async function hydrateArcherEyeStats() {
     const stats = findArcherEyeStats(exactProfessorName(item.professor));
     if (stats) { item.archer = { ...item.archer, ...stats }; applied += 1; }
   });
-  $("#archerEyeConnection").textContent = applied ? `ArcherEye live · ${applied} section${applied === 1 ? "" : "s"}` : names.length ? "ArcherEye profiles syncing" : "ArcherEye waiting for professors";
+  setText("#archerEyeConnection", applied ? `ArcherEye live · ${applied} section${applied === 1 ? "" : "s"}` : names.length ? "ArcherEye profiles syncing" : "ArcherEye waiting for professors");
   renderClassList();
   renderWatchlist();
   renderAdvancedResults();
@@ -927,7 +928,7 @@ if (window.chrome?.webview) {
     if (message.type === "coursefinder-result") applyCourseFinderResult(message.data);
     if (message.type === "session-state") applySessionState(message.data);
     if (message.type === "hub-connection") {
-      $("#archerHubConnection").textContent = message.connected ? "Archers Hub connected" : "Sign-in required";
+      setText("#archerHubConnection", message.connected ? "Archers Hub connected" : "Sign-in required");
       if (message.connected) { sendNative("curriculum-sync"); requestCourseSearch(searchQuery); }
     }
     if (message.type === "enlistment-result") {
@@ -1012,7 +1013,7 @@ async function refreshSources() {
   try {
     const [dlsu, courseFinder, curriculum] = await Promise.all([fetch("/api/dlsu/status").then((response) => response.json()), fetch(`/api/coursefinder?term=${activeTerm}`).then((response) => response.json()), fetch("/api/curriculum").then((response) => response.json()).catch(() => ({ live: false }))]);
     $("#windowStatus").textContent = dlsu.available ? "Portal window active" : "Awaiting incoming window";
-    $("#archerHubConnection").textContent = dlsu.connected || courseFinder.live ? "Archers Hub connected" : "Connect Archers Hub";
+    setText("#archerHubConnection", dlsu.connected || courseFinder.live ? "Archers Hub connected" : "Connect Archers Hub");
     if (curriculum.live && curriculum.data) applyCurriculumResult(curriculum.data);
     if (courseFinder.offerings?.length) {
       courseFinder.offerings.forEach((item) => lastCourseFinderKeys.add(offeringKey(item)));
@@ -1025,7 +1026,7 @@ async function refreshSources() {
     if (courseWatchCodes.size) await refreshWatchedCourses();
     await hydrateArcherEyeStats();
   } catch (error) {
-    $("#archerHubConnection").textContent = "Archers Hub offline";
+    setText("#archerHubConnection", "Archers Hub offline");
     showToast("Refresh is unavailable while the local connector is offline.", "error");
   }
 }
