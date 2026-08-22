@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.mjs",
     "check": "node --check src/app.mjs && npm test",
-    "test": "node tests/test_domain.mjs && node tests/test_v04_contract.mjs && node tests/test_v05_contract.mjs && node tests/test_v06_contract.mjs && node tests/test_v07_contract.mjs && node tests/test_v08_contract.mjs && node tests/test_v09_contract.mjs && node tests/test_v10_contract.mjs && node tests/test_v11_contract.mjs && node tests/test_v12_contract.mjs && node tests/test_v13_contract.mjs && node tests/test_v14_contract.mjs && node tests/test_v15_contract.mjs && node tests/test_v16_contract.mjs && node tests/test_v17_contract.mjs && node tests/test_v18_contract.mjs && node tests/test_v19_contract.mjs",
+    "test": "node tests/test_domain.mjs && node tests/test_v04_contract.mjs && node tests/test_v05_contract.mjs && node tests/test_v06_contract.mjs && node tests/test_v07_contract.mjs && node tests/test_v08_contract.mjs && node tests/test_v09_contract.mjs && node tests/test_v10_contract.mjs && node tests/test_v11_contract.mjs && node tests/test_v12_contract.mjs && node tests/test_v13_contract.mjs && node tests/test_v14_contract.mjs && node tests/test_v15_contract.mjs && node tests/test_v16_contract.mjs && node tests/test_v17_contract.mjs && node tests/test_v18_contract.mjs && node tests/test_v19_contract.mjs && node tests/test_v20_contract.mjs",
     "package": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\packaging\\Package.ps1"
   }
 }

@@ -1,9 +1,9 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "RELEASE_DIR=%~dp0release\ArcherPlan-0.19.1-win-x64"
-if exist "%RELEASE_DIR%\ArcherPlan.Desktop.exe" (
-  start "ArcherPlan" "%RELEASE_DIR%\ArcherPlan.Desktop.exe"
+set "RELEASE_EXE=%~dp0release\ArcherPlan-0.19.2-win-x64.exe"
+if exist "%RELEASE_EXE%" (
+  start "ArcherPlan" "%RELEASE_EXE%"
 ) else if exist "%~dp0ArcherPlan.Desktop.exe" (
   start "ArcherPlan" "%~dp0ArcherPlan.Desktop.exe"
 ) else if exist "%~dp0dist\ArcherPlan.Desktop.exe" (

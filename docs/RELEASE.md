@@ -2,7 +2,7 @@
 
 ## Release artifact
 
-The supported Windows distribution is a self-contained `win-x64` ZIP produced by `packaging/Package.ps1`:
+The supported Windows distribution is a self-contained single-file `win-x64` EXE produced by `packaging/Package.ps1`:
 
 ```powershell
 npm run package
@@ -12,9 +12,9 @@ The script:
 
 1. Runs a Release `dotnet publish` for `ArcherPlan.Desktop`.
 2. Includes the .NET runtime and application content in a versioned staging folder.
-3. Writes `ArcherPlan-0.19.1-win-x64.zip` under `release/`.
+3. Writes `ArcherPlan-0.19.2-win-x64.exe` under `release/`.
 4. Writes a matching `.sha256` checksum file.
-5. Writes a small `release-manifest.json` with version, runtime, and package metadata.
+5. Verifies that the publish output contains only the single EXE.
 
 WebView2 Evergreen Runtime remains a machine prerequisite because the application uses the WebView2 browser engine for the authenticated Archers Hub session.
 
@@ -26,9 +26,9 @@ dotnet build ArcherPlan.Desktop/ArcherPlan.Desktop.csproj --configuration Releas
 npm run package
 ```
 
-Start the packaged `ArcherPlan.Desktop.exe`, verify the manual smoke checklist, and verify the archive checksum before publishing the archive as a GitHub Release asset. Do not commit the archive into the source repository.
+Start the packaged EXE, verify the manual smoke checklist, and verify the checksum before publishing the EXE as a GitHub Release asset. Do not commit generated binaries into the source repository.
 
-Pushing a semantic version tag such as `v0.19.1` starts `.github/workflows/release.yml`. GitHub Actions reruns validation, builds the self-contained package on a Windows runner, and publishes the ZIP and checksum as a GitHub Release.
+Pushing a semantic version tag such as `v0.19.2` starts `.github/workflows/release.yml`. GitHub Actions reruns validation, builds the single-file EXE on a Windows runner, and publishes the EXE and checksum as a GitHub Release.
 
 ## Versioning
 

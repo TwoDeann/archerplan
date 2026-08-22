@@ -18,23 +18,23 @@ ArcherPlan is a Windows desktop companion for planning a DLSU incoming-term sche
 
 - Windows 10 version 1809 or later.
 - WebView2 Evergreen Runtime.
-- The packaged release is self-contained for .NET; Node.js is only needed for development.
+- The packaged release is a self-contained single-file Windows executable; Node.js is only needed for development.
 - A signed-in Archers Hub account is required for live DLSU data.
 
 ## Run the packaged desktop app
 
-1. Extract `ArcherPlan-0.19.1-win-x64.zip`.
+1. Download `ArcherPlan-0.19.2-win-x64.exe` from the GitHub release.
 2. Confirm WebView2 Evergreen Runtime is installed.
-3. Run `ArcherPlan.Desktop.exe`.
+3. Double-click the EXE to launch ArcherPlan.
 4. Use the tray icon to reopen or quit ArcherPlan.
 
-The release archive and SHA-256 checksum are produced by:
+The release EXE and SHA-256 checksum are produced by:
 
 ```powershell
 npm run package
 ```
 
-The package script publishes a deterministic `win-x64` release into `release/` and does not commit generated binaries to Git.
+The package script publishes a deterministic single-file `win-x64` release into `release/` and does not commit generated binaries to Git.
 
 ## Development
 

@@ -39,4 +39,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release create "$RELEASE_TAG" release/*.zip release/*.sha256 --title "ArcherPlan $RELEASE_TAG" --generate-notes
+        run: gh release create "$RELEASE_TAG" release/*.exe release/*.sha256 --title "ArcherPlan $RELEASE_TAG" --generate-notes

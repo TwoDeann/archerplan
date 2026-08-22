@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.2 — single-file Windows release
+
+- Changed the release artifact from a ZIP archive to a self-contained single-file Windows EXE.
+- Added publish-time validation that the release output contains only `ArcherPlan.Desktop.exe`.
+- Updated GitHub Releases and the launcher to use the EXE artifact.
+
 ## 0.19.1 — compact schedule status
 
 - Removed the large Live Sources block from the weekly schedule status strip.
