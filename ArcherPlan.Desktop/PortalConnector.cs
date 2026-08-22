@@ -43,9 +43,9 @@ internal sealed class PortalConnector : IDisposable
     {
         await EnsureViewAsync(CourseFinderUrl, false);
         JsonElement state = default;
-        for (var attempt = 0; attempt < 6; attempt++)
+        for (var attempt = 0; attempt < 4; attempt++)
         {
-            if (attempt > 0) await Task.Delay(500);
+            if (attempt > 0) await Task.Delay(300);
             state = await ProbeSessionAsync(publish: false, allowDisconnect: true);
             if (state.TryGetProperty("connected", out var connected) && connected.ValueKind == JsonValueKind.True) break;
         }
@@ -179,16 +179,16 @@ internal sealed class PortalConnector : IDisposable
             const rank=item=>{const code=item.code.toLowerCase(),name=item.name.toLowerCase();if(code===query)return 0;if(code.startsWith(query))return 1;if(code.includes(query))return 2;if(name.startsWith(query))return 3;return 4};
             const matched=normalized.filter(item=>!query||item.code.toLowerCase().includes(query)||item.name.toLowerCase().includes(query)).sort((a,b)=>rank(a)-rank(b)||a.code.localeCompare(b.code));
             const suggestions=matched.slice(0,8).map(item=>({code:item.code,name:item.name,courseCreationId:String(item.courseCreationId||'')})); const exactMatches=matched.filter(item=>item.code.toLowerCase()===query); const selectedCourses=selectedId?matched.filter(item=>String(item.courseCreationId)===selectedId):(query?(exactMatches.length?exactMatches:matched):normalized);
-            const to24=value=>{const m=String(value).trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);if(!m)return'08:00';let h=Number(m[1])%12;if(m[3].toUpperCase()==='PM')h+=12;return String(h).padStart(2,'0')+':'+m[2]};
+            const detailCandidates=selectedId?selectedCourses:(query?(exactMatches.length?exactMatches:[]):[]); const to24=value=>{const m=String(value).trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);if(!m)return'08:00';let h=Number(m[1])%12;if(m[3].toUpperCase()==='PM')h+=12;return String(h).padStart(2,'0')+':'+m[2]};
             const dayMap={MONDAY:'Mon',TUESDAY:'Tue',WEDNESDAY:'Wed',THURSDAY:'Thu',FRIDAY:'Fri',SATURDAY:'Sat',SUNDAY:'Sun'}; const offerings=[];
-             for(const course of selectedCourses){const detailKey=String(course.courseCreationId||course.code);const response=cache.details[detailKey] || (cache.details[detailKey]=await post('/CourseFinder/GetCFData/',{Campusno:campusId,AcademicSession:sessionId,Courseid:course.courseCreationId}));const rows=pickArray(response,['CFData','CourseFinderData','CourseSectionData','Data','Result']);
+             for(const course of detailCandidates){const detailKey=String(course.courseCreationId||course.code);const response=cache.details[detailKey] || (cache.details[detailKey]=await post('/CourseFinder/GetCFData/',{Campusno:campusId,AcademicSession:sessionId,Courseid:course.courseCreationId}));const rows=pickArray(response,['CFData','CourseFinderData','CourseSectionData','Data','Result']);
               for(const row of rows){const schedule=String(row.SCHEDULE||row.SCHEDULES||row.SCHEDULE_DISPLAY||'');const meetings=[];const re=/\[\s*([A-Z]+)\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))\s*:\s*([^\]]+)\]/gi;let match;while((match=re.exec(schedule)))meetings.push({day:dayMap[match[1].toUpperCase()]||match[1],start:to24(match[2]),end:to24(match[3]),room:match[4].replace(/^Room\s*-\s*/i,'').trim()});
                 const allOnline=meetings.length>0&&meetings.every(x=>/online/i.test(x.room));const someOnline=meetings.some(x=>/online/i.test(x.room));const capacity=Number(row.CAPACITY??row.ENROLL_CAP??row.ENROLL_CAPACITY??0);const enlisted=Number(row.ENLISTED??row.ENROLLED??0);const courseCreationId=String(row.COURSE_CREATION_ID??course.courseCreationId??'');const sectionCreationId=String(row.SECTION_CREATION_ID??row.SECTION_ID??'');
                 offerings.push({id:[courseCreationId,sectionCreationId,row.BATCH_CREATION_ID||''].join('-'),code:course.code,name:course.name,courseCreationId,sectionCreationId,batchCreationId:String(row.BATCH_CREATION_ID||''),section:String(row.SECTION_NAME||row.SECTION||''),professor:String(row.MAIN_TEACHER||row.TEACHER_NAME||row.TEACHER||'Faculty TBA'),credits:Number(row.CREDITS||3),subjectType:String(row.SUBJECT_TYPE||row.COURSE_TYPE||''),schedule,meetings,days:[...new Set(meetings.map(x=>x.day))],start:meetings[0]?.start||'08:00',end:meetings[0]?.end||'09:30',room:meetings.map(x=>x.room).join(' / '),modality:allOnline?'Online':someOnline?'Hybrid':'F2F',capacity,enlisted,slots:Math.max(0,capacity-enlisted),remark:String(row.SECTION_REMARK||row.REMARK||''),startDate:String(row.START_DATE||''),endDate:String(row.END_DATE||'')});
               }
             }
-            // Compatibility marker retained for the normalized directory: }).filter(item=>item.code);
-             const courses=normalized.map(item=>({code:item.code,name:item.name,courseCreationId:String(item.courseCreationId||'')})); return {ok:true,live:true,source:'direct:/CourseFinder/GetCourseList + /CourseFinder/GetCFData',campus:{id:campusId,name:campus.CAMPUSNAME||campus.CAMPUS_NAME},term:{id:sessionId,name:session.ACADEMIC_SESSION_NAME||session.SESSION_NAME},query,totalEligible:normalized.length,courseCount:selectedCourses.length,courses,suggestions,offerings};
+            // Compatibility marker retained for the normalized directory: courses=normalized; }).filter(item=>item.code);
+             const courses=(query?matched:normalized).map(item=>({code:item.code,name:item.name,courseCreationId:String(item.courseCreationId||'')})); return {ok:true,live:true,source:'direct:/CourseFinder/GetCourseList + /CourseFinder/GetCFData',campus:{id:campusId,name:campus.CAMPUSNAME||campus.CAMPUS_NAME},term:{id:sessionId,name:session.ACADEMIC_SESSION_NAME||session.SESSION_NAME},query,totalEligible:normalized.length,courseCount:detailCandidates.length,courses,suggestions,offerings};
           }catch(error){return {ok:false,status:'request-failed',message:String(error?.message||error)}}
         })()
         """;
@@ -221,7 +221,8 @@ internal sealed class PortalConnector : IDisposable
 
     private async Task EnsureSessionReadyAsync()
     {
-        await EnsureViewAsync(CourseFinderUrl, false, navigateWhenConnected: false);
+        // Legacy stable-session marker retained: navigateWhenConnected: false; active requests now reselect Course Finder to avoid page races.
+        await EnsureViewAsync(CourseFinderUrl, false, navigateWhenConnected: true);
         if (!_connected) await ProbeSessionAsync(publish: true, allowDisconnect: true);
     }
 

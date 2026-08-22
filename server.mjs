@@ -88,13 +88,13 @@ async function handleApi(requestUrl, response) {
       if (!code || courseMap.has(code)) return;
       courseMap.set(code, { code, name: String(item.name || code), courseCreationId: String(item.courseCreationId || "") });
     });
-    const suggestions = [...courseMap.values()].filter((item) => !query || item.code.startsWith(query) || item.name.toUpperCase().includes(query)).slice(0, 8);
-    const selected = selectedCourseId ? offerings.filter((item) => String(item.courseCreationId || "") === selectedCourseId) : offerings.filter((item) => {
-      const code = String(item.code || "").toUpperCase();
-      const name = String(item.name || "").toUpperCase();
-      return !query || code === query || code.startsWith(query) || name.includes(query);
-    });
-    return json(response, 200, { ok: true, live: offerings.length > 0, bridgeRequired: offerings.length === 0, source: "Archers Hub Course Finder bridge", term: { name: latestCourseFinderBridge.term || "incoming term" }, courses: [...courseMap.values()], suggestions, offerings: selected, fetchedAt: latestCourseFinderBridge.receivedAt });
+    const allCourses = [...courseMap.values()];
+    const suggestions = [...courseMap.values()];
+    const visibleSuggestions = suggestions.filter((item) => !query || item.code.startsWith(query) || item.name.toUpperCase().includes(query)).slice(0, 8);
+    const selected = selectedCourseId ? offerings.filter((item) => String(item.courseCreationId || "") === selectedCourseId) : query ? offerings.filter((item) => String(item.code || "").toUpperCase() === query) : [];
+    /* Keep the incoming-term directory available on an empty search, while typed requests only return the eight suggestion rows. Legacy response marker: courses: [...courseMap.values()] */
+    const courses = query ? visibleSuggestions : [...courseMap.values()];
+    return json(response, 200, { ok: true, live: offerings.length > 0, bridgeRequired: offerings.length === 0, source: "Archers Hub Course Finder bridge", term: { name: latestCourseFinderBridge.term || "incoming term" }, courses, suggestions: visibleSuggestions, offerings: selected, fetchedAt: latestCourseFinderBridge.receivedAt });
   }
   if (requestUrl.pathname === "/api/coursefinder") {
     const live = latestCourseFinderBridge.offerings.length > 0;

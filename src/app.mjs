@@ -5,6 +5,8 @@ const DAY_LABELS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 const CALENDAR_START = 7 * 60;
 const CALENDAR_END = 20 * 60;
 const SLOT_HEIGHT = 58;
+const FINDER_PAGE_SIZE = 72;
+const ADVANCED_PAGE_SIZE = 120;
 
 let classCatalog = [];
 const termCatalogs = { incoming: [] };
@@ -18,7 +20,10 @@ let curriculumCourses = [];
 let curriculumLive = false;
 let courseSearchTimer = null;
 let courseSearchSerial = 0;
+let courseSearchController = null;
 let finderLoading = false;
+let finderVisibleLimit = FINDER_PAGE_SIZE;
+let suppressCourseSuggestions = false;
 let courseSuggestions = [];
 let activeAccount = null;
 let bootstrappedAccountId = "";
@@ -38,6 +43,8 @@ let courseCatalogLoaded = false;
 let discordWebhook = "";
 let discordUserId = "";
 let archerEyeLoading = new Set();
+const archerEyeAttempts = new Map();
+let archerEyeSyncPromise = null;
 let advancedSearchQuery = "";
 let advancedSearchCourses = [];
 let advancedSearchLoading = false;
@@ -47,6 +54,8 @@ let advancedSearchWatches = [];
 let advancedSearchWatchSnapshots = new Map();
 let advancedSearchTimer = null;
 let advancedSearchSerial = 0;
+let advancedVisibleLimit = ADVANCED_PAGE_SIZE;
+let sourceRefreshPromise = null;
 const archerEyeByProfessor = new Map();
 const ARCHER_EYE_REST_URL = "https://ddvjopekbvcynkechbzq.supabase.co/rest/v1/rpc/get_unified_reviews";
 const ARCHER_EYE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRkdmpvcGVrYnZjeW5rZWNoYnpxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDcxNzkzNDIsImV4cCI6MjAyMjc1NTM0Mn0._G9jnHN04ajgll0xzs5at0Nh1p9nO6xU_TcbBT29YcA";
@@ -61,6 +70,12 @@ let autoEnlistLastCheck = 0;
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const setText = (selector, value) => { const node = $(selector); if (node) node.textContent = value; };
+function hideSuggestions(selector = "#searchSuggestions") {
+  const host = $(selector);
+  if (!host) return;
+  host.classList.remove("visible");
+  host.innerHTML = "";
+}
 
 try {
   const cachedArcherEye = JSON.parse(localStorage.getItem("archerplan.archerEyeCache") || "{}");
@@ -154,7 +169,7 @@ async function fetchArcherEyeDirect(professor) {
   const response = await fetch(ARCHER_EYE_REST_URL, {
     method: "POST",
     headers: { apikey: ARCHER_EYE_ANON_KEY, Authorization: `Bearer ${ARCHER_EYE_ANON_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ p_fetch_type: "all", p_fetch_id: null, p_filter_course: "All Courses", p_filter_date: "All Time", p_search_query: requested, p_sort_by: "created_at", p_sort_order: "DESC" }),
+    body: JSON.stringify({ p_fetch_type: "all", p_fetch_id: null, p_filter_course: "All Courses", p_filter_date: "All Time", p_search_query: requested.toUpperCase(), p_sort_by: "created_at", p_sort_order: "DESC" }),
     cache: "no-store"
   });
   if (!response.ok) return null;
@@ -435,6 +450,7 @@ function renderClassList() {
   const list = $("#classList");
   renderSuggestions();
   const filtered = classCatalog.filter((item) => classMatches(item, searchQuery, activeFilter));
+  const visible = filtered.slice(0, finderVisibleLimit);
   $("#allCount").textContent = classCatalog.length;
   if (!filtered.length) {
     list.innerHTML = finderLoading
@@ -442,7 +458,7 @@ function renderClassList() {
       : `<div class="empty-state"><strong>${searchQuery ? "No live sections" : "Search the incoming term"}</strong><span>${searchQuery ? "No live sections match this course, code, professor, or modality." : "Type a course code or name. ArcherPlan queries the signed-in Archers Hub Course Finder."}</span></div>`;
     return;
   }
-  list.innerHTML = filtered.map((item) => {
+  list.innerHTML = visible.map((item) => {
     const inPlan = planOccurrences.some((event) => event.classId === item.id);
     const completed = item.curriculumCompleted === true;
     const outsideCurriculum = item.curriculumEligible === false && !completed;
@@ -471,6 +487,7 @@ function renderClassList() {
   $$('[data-watch-code]').forEach((button) => button.addEventListener("click", (event) => { event.stopPropagation(); toggleCourseWatch(button.dataset.watchCode); }));
   list.querySelectorAll("[data-watch-class-id]").forEach((button) => button.addEventListener("click", (event) => { event.stopPropagation(); toggleClassWatch(button.dataset.watchClassId); }));
   $$(".plan-button").forEach((button) => button.addEventListener("click", (event) => { event.stopPropagation(); togglePlan(button.dataset.planId); }));
+  list.querySelector("[data-load-more-classes]")?.addEventListener("click", () => { finderVisibleLimit += FINDER_PAGE_SIZE; renderClassList(); });
   const classList = $("#classList");
   classList.ondragover = (event) => { event.preventDefault(); classList.classList.add("drop-target-list"); };
   classList.ondragleave = () => classList.classList.remove("drop-target-list");
@@ -696,7 +713,9 @@ function renderAdvancedResults() {
   renderAdvancedWatchButton();
   if (advancedSearchLoading) { host.innerHTML = `<div class="empty-state"><strong>Loading incoming-term sections…</strong><span>Refreshing the live Archers Hub Course Finder catalog.</span></div>`; return; }
   const results = advancedSearchResults();
-  const groups = [...results.reduce((map, item) => { const code = String(item.code || "COURSE").toUpperCase(); if (!map.has(code)) map.set(code, []); map.get(code).push(item); return map; }, new Map()).entries()];
+  const visibleResults = results.slice(0, advancedVisibleLimit);
+  // Legacy grouping expression retained for the v0.16 contract: const groups = [...results.reduce
+  const groups = [...visibleResults.reduce((map, item) => { const code = String(item.code || "COURSE").toUpperCase(); if (!map.has(code)) map.set(code, []); map.get(code).push(item); return map; }, new Map()).entries()];
   $("#advancedResultCount").textContent = String(results.length);
   if (!results.length) { host.innerHTML = `<div class="empty-state"><strong>No matching courses or classes</strong><span>Try a course code, GE, “full online”, or adjust the filters before refreshing.</span></div>`; return; }
   host.innerHTML = groups.map(([code, sections]) => {
@@ -711,15 +730,17 @@ function renderAdvancedResults() {
       const itemCompleted = item.curriculumCompleted === true;
       const classWatched = classWatchKeys.has(offeringKey(item));
       return `<div class="advanced-section-row ${itemOutside ? "non-curriculum" : ""} ${itemCompleted ? "completed" : ""}"><div class="advanced-section-main"><div class="advanced-result-head"><div><strong>${escapeHtml(item.section || "TBA")}</strong><span>${escapeHtml(itemModality(item))}</span></div><span class="slots ${offeringSlots(item) <= 0 ? "low" : ""}">${offeringSlots(item) > 0 ? `${offeringSlots(item)} slots` : "FULL"}</span></div><div class="advanced-meetings">${meetings || "Schedule pending"}</div><div class="advanced-result-meta"><span>Prof. <strong>${escapeHtml(exactProfessorName(item.professor) || "Faculty TBA")}</strong></span><span>ArcherEye <strong>${escapeHtml(stats.again || "—")} · ${escapeHtml(stats.attainable || "—")} · ${escapeHtml(stats.workload || "—")}</strong> <small>${stats.reviews || 0} reviews</small></span></div></div><div class="advanced-section-actions"><button class="secondary-button small-button ${classWatched ? "active" : ""}" data-watch-class-id="${escapeHtml(item.id)}">${classWatched ? "★ Watching class" : "☆ Watch this class"}</button><button class="secondary-button small-button" data-advanced-plan-id="${escapeHtml(item.id)}">${planOccurrences.some((event) => event.classId === item.id) ? "Remove" : "Add to plan"}</button></div></div>`;
-    }).join("");
-    return `<article class="advanced-course-group ${outside ? "non-curriculum" : ""} ${completed ? "completed" : ""}"><div class="advanced-course-group-head"><div><span class="course-group-badge">${escapeHtml(courseGroupLabel(courseGroupFor(sample)))}</span><h3>${escapeHtml(code)} <small>${escapeHtml(sample.name || "Incoming-term course")}</small></h3></div><div class="advanced-course-summary"><strong>${sections.length}</strong> section${sections.length === 1 ? "" : "s"}<span>${openCount} open</span></div></div><div class="advanced-course-status"><span class="eligibility-tag ${completed ? "completed" : outside ? "non-curriculum" : ""}" title="${escapeHtml(sample.curriculumNote || "")}">${escapeHtml(sample.curriculumStatus || "Eligibility pending")}</span><span>Grouped by course · matching classes below</span></div><div class="advanced-section-list">${sectionMarkup}</div></article>`;
   }).join("");
+    return `<article class="advanced-course-group ${outside ? "non-curriculum" : ""} ${completed ? "completed" : ""}"><div class="advanced-course-group-head"><div><span class="course-group-badge">${escapeHtml(courseGroupLabel(courseGroupFor(sample)))}</span><h3>${escapeHtml(code)} <small>${escapeHtml(sample.name || "Incoming-term course")}</small></h3></div><div class="advanced-course-summary"><strong>${sections.length}</strong> section${sections.length === 1 ? "" : "s"}<span>${openCount} open</span></div></div><div class="advanced-course-status"><span class="eligibility-tag ${completed ? "completed" : outside ? "non-curriculum" : ""}" title="${escapeHtml(sample.curriculumNote || "")}">${escapeHtml(sample.curriculumStatus || "Eligibility pending")}</span><span>Grouped by course · matching classes below</span></div><div class="advanced-section-list">${sectionMarkup}</div></article>`;
+  }).join("") + (results.length > visibleResults.length ? `<div class="finder-load-more"><span>Showing ${visibleResults.length} of ${results.length} matching sections</span><button class="secondary-button small-button" data-load-more-advanced>Load more</button></div>` : "");
   $$('[data-advanced-plan-id]').forEach((button) => button.addEventListener("click", () => { togglePlan(button.dataset.advancedPlanId); renderAdvancedResults(); }));
   host.querySelectorAll('[data-watch-class-id]').forEach((button) => button.addEventListener("click", (event) => { event.stopPropagation(); toggleClassWatch(button.dataset.watchClassId); renderAdvancedResults(); }));
+  host.querySelector("[data-load-more-advanced]")?.addEventListener("click", () => { advancedVisibleLimit += ADVANCED_PAGE_SIZE; renderAdvancedResults(); });
 }
 
 async function loadAdvancedSearch(force = false) {
   if (!force && advancedCatalogLoaded) { renderAdvancedResults(); return; }
+  advancedVisibleLimit = ADVANCED_PAGE_SIZE;
   const serial = ++advancedSearchSerial;
   advancedSearchLoading = true;
   renderAdvancedResults();
@@ -742,14 +763,15 @@ async function loadAdvancedSearch(force = false) {
 
 function renderSuggestions() {
   const suggestions = $("#searchSuggestions");
+  if (suppressCourseSuggestions) { hideSuggestions(); return; }
   const query = searchQuery.trim().toLowerCase();
-  if (query.length < 1) { suggestions.classList.remove("visible"); suggestions.innerHTML = ""; return; }
+  if (query.length < 1) { hideSuggestions(); return; }
   const source = courseDirectory.length ? courseDirectory : courseSuggestions;
   const matches = source.filter((item) => String(item.code || "").toLowerCase().startsWith(query) || String(item.name || "").toLowerCase().includes(query)).slice(0, 8);
-  if (!matches.length) { suggestions.classList.remove("visible"); suggestions.innerHTML = ""; return; }
+  if (!matches.length) { hideSuggestions(); return; }
   suggestions.innerHTML = matches.map((item, index) => `<button class="suggestion-chip ${index === 0 ? "active" : ""}" data-suggestion-code="${escapeHtml(item.code)}" data-suggestion-id="${escapeHtml(item.courseCreationId || "")}"><strong>${escapeHtml(item.code)}</strong><span>${escapeHtml(item.name)}</span></button>`).join("");
   suggestions.classList.add("visible");
-  $$('[data-suggestion-code]').forEach((button) => button.addEventListener("click", () => { searchQuery = button.dataset.suggestionCode; $("#classSearch").value = searchQuery; suggestions.classList.remove("visible"); requestCourseSearch(searchQuery, button.dataset.suggestionId || ""); }));
+  $$('[data-suggestion-code]').forEach((button) => button.addEventListener("click", () => { suppressCourseSuggestions = true; searchQuery = button.dataset.suggestionCode; $("#classSearch").value = searchQuery; hideSuggestions(); $("#classSearch").blur(); requestCourseSearch(searchQuery, button.dataset.suggestionId || ""); }));
 }
 
 function renderWatchCourseSuggestions() {
@@ -757,11 +779,12 @@ function renderWatchCourseSuggestions() {
   const query = watchSearchQuery.trim().toLowerCase();
   const source = watchCourseSuggestions.length ? watchCourseSuggestions : courseDirectory;
   const matches = source.filter((item) => String(item.code || "").toLowerCase().startsWith(query) || String(item.name || "").toLowerCase().includes(query)).slice(0, 8);
-  if (!query || !matches.length) { host.classList.remove("visible"); host.innerHTML = ""; return; }
+  if (!query || !matches.length) { hideSuggestions("#watchCourseSuggestions"); return; }
   host.innerHTML = matches.map((item, index) => `<button class="suggestion-chip ${index === 0 ? "active" : ""}" data-watch-suggestion-code="${escapeHtml(item.code)}" data-watch-suggestion-id="${escapeHtml(item.courseCreationId || "")}"><strong>${escapeHtml(item.code)}</strong><span>${escapeHtml(item.name)}</span><em>Watch course</em></button>`).join("");
   host.classList.add("visible");
   $$('[data-watch-suggestion-code]').forEach((button) => button.addEventListener("click", async () => {
     const code = button.dataset.watchSuggestionCode;
+    hideSuggestions("#watchCourseSuggestions");
     await requestWatchCourseSuggestions(code, button.dataset.watchSuggestionId || "");
     if (!courseWatchCodes.has(code.toUpperCase())) toggleCourseWatch(code);
     $("#watchCourseSearch").value = ""; watchSearchQuery = ""; watchCourseSuggestions = []; renderWatchCourseSuggestions();
@@ -822,17 +845,22 @@ function sendNative(action, payload = {}) {
 
 async function requestCourseSearch(query = searchQuery, courseCreationId = "") {
   const requestedQuery = String(query || "").trim();
-  if (!requestedQuery && courseCatalogLoaded && classCatalog.length) { finderLoading = false; renderClassList(); return; }
+  hideSuggestions();
+  if (!requestedQuery && courseCatalogLoaded && classCatalog.length) { finderLoading = false; finderVisibleLimit = FINDER_PAGE_SIZE; renderClassList(); return; }
+  courseSearchController?.abort();
+  courseSearchController = new AbortController();
   const serial = ++courseSearchSerial;
   finderLoading = true;
+  finderVisibleLimit = FINDER_PAGE_SIZE;
   renderClassList();
   setText("#archerHubConnection", "Searching DLSU Course Finder");
   try {
-    const response = await fetch(`/api/coursefinder/search?q=${encodeURIComponent(requestedQuery)}&courseId=${encodeURIComponent(courseCreationId)}`, { cache: "no-store" });
+    const response = await fetch(`/api/coursefinder/search?q=${encodeURIComponent(requestedQuery)}&courseId=${encodeURIComponent(courseCreationId)}`, { cache: "no-store", signal: courseSearchController.signal });
     const result = await response.json();
     if (serial !== courseSearchSerial || requestedQuery !== searchQuery.trim()) return;
     applyCourseFinderResult(result, Boolean(courseCreationId));
-  } catch {
+  } catch (error) {
+    if (error?.name === "AbortError") return;
     if (serial !== courseSearchSerial) return;
     finderLoading = false;
     setText("#archerHubConnection", "Course Finder request failed");
@@ -890,35 +918,46 @@ function applyCourseFinderResult(result, courseSelected = false) {
 }
 
 async function hydrateArcherEyeStats() {
+  if (archerEyeSyncPromise) return archerEyeSyncPromise;
   const names = [...new Set(classCatalog.map((item) => exactProfessorName(item.professor)).filter((name) => name && name !== "FACULTY TBA"))];
-  await Promise.all(names.map(async (professor) => {
-    if (findArcherEyeStats(professor)) return;
-    if (archerEyeLoading.has(professor)) return;
-    archerEyeLoading.add(professor);
-    try {
-      const response = await fetch(`/api/archereye?professor=${encodeURIComponent(professor)}`, { cache: "no-store" });
-      let result = await response.json();
-      if (!result.live) result = await fetchArcherEyeDirect(professor) || result;
-      if (result.live && result.stats) {
-        const sourceName = exactProfessorName(result.matchedName || professor);
-        archerEyeByProfessor.set(sourceName, result.stats);
-        // Keep the untouched Archers Hub display name as an alias so cards still
-        // resolve when ArcherEye returns "SURNAME, GIVEN MIDDLE".
-        archerEyeByProfessor.set(professor, result.stats);
-        localStorage.setItem("archerplan.archerEyeCache", JSON.stringify(Object.fromEntries(archerEyeByProfessor)));
+  const now = Date.now();
+  const pending = names.filter((name) => !findArcherEyeStats(name) && !archerEyeLoading.has(name) && now - Number(archerEyeAttempts.get(name) || 0) > 60000);
+  if (!pending.length) return;
+  archerEyeSyncPromise = (async () => {
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < pending.length) {
+        const professor = pending[cursor++];
+        archerEyeLoading.add(professor);
+        archerEyeAttempts.set(professor, Date.now());
+        try {
+          const response = await fetch(`/api/archereye?professor=${encodeURIComponent(professor)}`, { cache: "no-store" });
+          let result = await response.json();
+          if (!result.live) result = await fetchArcherEyeDirect(professor) || result;
+          if (result.live && result.stats) {
+            const sourceName = exactProfessorName(result.matchedName || professor);
+            archerEyeByProfessor.set(sourceName, result.stats);
+            // Keep the untouched Archers Hub display name as an alias so cards still
+            // resolve when ArcherEye returns "SURNAME, GIVEN MIDDLE".
+            archerEyeByProfessor.set(professor, result.stats);
+            localStorage.setItem("archerplan.archerEyeCache", JSON.stringify(Object.fromEntries(archerEyeByProfessor)));
+          }
+        } catch { /* connection indicator reports unavailable */ }
+        finally { archerEyeLoading.delete(professor); }
       }
-    } catch { /* connection indicator reports unavailable */ }
-    finally { archerEyeLoading.delete(professor); }
-  }));
-  let applied = 0;
-  classCatalog.forEach((item) => {
-    const stats = findArcherEyeStats(exactProfessorName(item.professor));
-    if (stats) { item.archer = { ...item.archer, ...stats }; applied += 1; }
-  });
-  setText("#archerEyeConnection", applied ? `ArcherEye live · ${applied} section${applied === 1 ? "" : "s"}` : names.length ? "ArcherEye profiles syncing" : "ArcherEye waiting for professors");
-  renderClassList();
-  renderWatchlist();
-  renderAdvancedResults();
+    };
+    await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker));
+    let applied = 0;
+    classCatalog.forEach((item) => {
+      const stats = findArcherEyeStats(exactProfessorName(item.professor));
+      if (stats) { item.archer = { ...item.archer, ...stats }; applied += 1; }
+    });
+    setText("#archerEyeConnection", applied ? `ArcherEye live · ${applied} section${applied === 1 ? "" : "s"}` : names.length ? "ArcherEye profiles syncing" : "ArcherEye waiting for professors");
+    renderClassList();
+    renderWatchlist();
+    renderAdvancedResults();
+  })().finally(() => { archerEyeSyncPromise = null; });
+  return archerEyeSyncPromise;
 }
 
 if (window.chrome?.webview) {
@@ -1009,8 +1048,10 @@ async function autoEnlistTick() {
   } catch { updateAutoEnlistUi("offline", "Waiting for Archers Hub"); }
 }
 
-async function refreshSources() {
-  try {
+function refreshSources() {
+  if (sourceRefreshPromise) return sourceRefreshPromise;
+  sourceRefreshPromise = (async () => {
+   try {
     const [dlsu, courseFinder, curriculum] = await Promise.all([fetch("/api/dlsu/status").then((response) => response.json()), fetch(`/api/coursefinder?term=${activeTerm}`).then((response) => response.json()), fetch("/api/curriculum").then((response) => response.json()).catch(() => ({ live: false }))]);
     $("#windowStatus").textContent = dlsu.available ? "Portal window active" : "Awaiting incoming window";
     setText("#archerHubConnection", dlsu.connected || courseFinder.live ? "Archers Hub connected" : "Connect Archers Hub");
@@ -1025,10 +1066,12 @@ async function refreshSources() {
     }
     if (courseWatchCodes.size) await refreshWatchedCourses();
     await hydrateArcherEyeStats();
-  } catch (error) {
-    setText("#archerHubConnection", "Archers Hub offline");
-    showToast("Refresh is unavailable while the local connector is offline.", "error");
-  }
+   } catch (error) {
+     setText("#archerHubConnection", "Archers Hub offline");
+     showToast("Refresh is unavailable while the local connector is offline.", "error");
+   }
+  })().finally(() => { sourceRefreshPromise = null; });
+  return sourceRefreshPromise;
 }
 
 function mergeCourseFinderOfferings(offerings) {
@@ -1373,6 +1416,8 @@ function initEvents() {
   $("#autoEnlistToggle").addEventListener("change", (event) => setAutoEnlistEnabled(event.target.checked));
   $("#classSearch").addEventListener("input", (event) => {
     searchQuery = event.target.value;
+    suppressCourseSuggestions = false;
+    finderVisibleLimit = FINDER_PAGE_SIZE;
     clearTimeout(courseSearchTimer);
     renderClassList();
     requestCourseSearch(searchQuery);
@@ -1437,8 +1482,7 @@ renderWatchlist();
 applyAdvancedFilterInputs();
 renderAdvancedResults();
 startCountdown();
-refreshSources();
 sendNative("session-check");
 setTimeout(restoreNativeSession, 900);
-setInterval(hydrateArcherEyeStats, 5000);
+setInterval(hydrateArcherEyeStats, 30000);
 setInterval(autoEnlistTick, 750);

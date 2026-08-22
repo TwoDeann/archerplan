@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.3 — faster Course Finder and smaller release
+
+- Added bounded Course Finder and Advanced Search rendering with progressive “Load more” controls, preventing a 1,280-section DOM burst when clearing search.
+- Made suggestion selection close both suggestion panels immediately and cancel stale in-flight searches.
+- Changed direct Course Finder requests to load the course directory first and fetch section details only for an exact course selection.
+- Deduplicated startup refreshes, avoided repeated curriculum synchronization, and throttled ArcherEye lookups to four concurrent profiles with retry backoff.
+- Enabled partial .NET trimming for the single-file EXE package.
+
 ## 0.19.2 — single-file Windows release
 
 - Changed the release artifact from a ZIP archive to a self-contained single-file Windows EXE.

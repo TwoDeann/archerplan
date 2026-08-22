@@ -172,7 +172,7 @@ public sealed class Form1 : Form
             }
             if (action == "course-search")
             {
-                if (_eligibleCourseCodes.Count == 0)
+                if (_latestCurriculum is null)
                 {
                     var curriculum = await _portal.SyncCurriculumAsync();
                     StoreCurriculum(curriculum);
