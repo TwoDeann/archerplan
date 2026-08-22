@@ -1,0 +1,31 @@
+# Node dependencies and local tooling
+node_modules/
+.npm/
+.cache/
+
+# .NET build output
+**/bin/
+**/obj/
+dist/
+build/
+release/
+
+# Local development and generated verification snapshots
+tmp/
+artifacts/
+artifacts-v*/
+*.csproj.user
+
+# IDE and OS files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+
+# Local secrets and logs
+.env
+.env.*
+*.log

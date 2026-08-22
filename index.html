@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#063d2b" />
+    <title>ArcherPlan — DLSU Enlistment Companion</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <section class="signin-gate" id="signinGate" aria-labelledby="signinTitle">
+      <div class="signin-glow signin-glow-one"></div><div class="signin-glow signin-glow-two"></div>
+      <div class="signin-card">
+        <img class="signin-logo" src="/assets/dlsu-logo.png" alt="De La Salle University seal" />
+        <div class="signin-kicker">DLSU ENLISTMENT, IN ONE PLACE</div>
+        <h1 id="signinTitle">Welcome to <span>ArcherPlan</span></h1>
+        <p>Sign in once through the integrated Archers Hub panel. Your authenticated session and account-specific plan stay saved on this PC.</p>
+        <button class="signin-button" id="landingSignInButton"><span>→</span> Sign in with Archers Hub</button>
+        <div class="signin-state"><span class="signin-state-dot"></span><span id="landingStatus">Checking for a saved Archers Hub session…</span></div>
+        <div class="signin-foot">Direct Course Finder and Curriculum Progression requests run silently after sign-in.</div>
+      </div>
+    </section>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand-row">
+          <img class="brand-logo" src="/assets/dlsu-logo.png" alt="DLSU" />
+          <div class="brand-copy">
+            <div class="brand-name">ArcherPlan</div>
+            <div class="brand-caption">DLSU enlistment companion</div>
+          </div>
+          <button class="sidebar-toggle" id="sidebarToggle" aria-label="Collapse navigation" aria-expanded="true"><span></span><span></span><span></span></button>
+        </div>
+
+        <nav class="primary-nav" aria-label="Primary navigation">
+          <button class="nav-item active" data-view="schedule" title="Schedule"><span class="nav-icon">▦</span><span>Schedule</span></button>
+          <button class="nav-item" data-view="advanced" title="Advanced search"><span class="nav-icon">⌕</span><span>Advanced search</span></button>
+          <button class="nav-item" data-view="watchlist" title="Course watchlist"><span class="nav-icon">☆</span><span>Watchlist</span><span class="nav-count" id="watchCount">0</span></button>
+          <button class="nav-item" data-view="prereq" title="Calculator"><span class="nav-icon calculator-icon" aria-hidden="true">🖩</span><span class="legacy-calculator-mark" aria-hidden="true">∑</span><span>Calculator</span></button>
+          <button class="nav-item" data-view="settings" title="Settings"><span class="nav-icon">⚙</span><span>Settings</span></button>
+        </nav>
+
+        <div class="sidebar-divider"></div>
+        <div class="sidebar-label">WORKSPACE</div>
+        <div class="workspace-card">
+          <div class="workspace-avatar">DK</div>
+          <div>
+            <strong>My enlistment plan</strong>
+            <span>Philippines · Manila time</span>
+          </div>
+          <button class="icon-button small" id="workspaceMenu" aria-label="Workspace menu">•••</button>
+        </div>
+
+        <div class="sidebar-bottom">
+          <div class="sync-row"><span class="live-dot"></span><span>Local plan synced</span><span class="sync-time">just now</span></div>
+          <div class="privacy-note"><span>◉</span> Native Archers Hub session · user-confirmed submission</div>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <div class="breadcrumbs"><span>Workspace</span><span class="crumb-separator">/</span><strong id="pageTitle">Weekly schedule</strong></div>
+          <div class="topbar-actions">
+            <button class="topbar-button connect-button" id="connectHubButton"><span>●</span> <span id="connectHubLabel">Connect Archers Hub</span></button>
+            <button class="topbar-button" id="openPortalButton"><span>↗</span> Open DLSU portal</button>
+            <button class="topbar-button ghost" id="refreshDataButton"><span>↻</span> Refresh data</button>
+            <div class="enlistment-countdown" title="Uses the saved enlistment-window start in Philippine time"><span>ENLISTMENT IN</span><strong id="enlistmentCountdown">--d --:--:--.---</strong></div>
+            <button class="avatar-menu" id="accountMenuButton"><div class="profile-avatar" id="profileAvatar">DS</div><span class="profile-name" id="profileName">DLSU Student</span><span class="chevron" aria-hidden="true"></span></button>
+            <div class="account-popover hidden" id="accountPopover"><div class="account-popover-head"><strong id="accountFullName">DLSU Student</strong><span id="accountStudentId">Archers Hub account</span></div><div class="saved-accounts" id="savedAccounts"></div><button class="account-add" id="addAccountButton"><span>＋</span> Add Archers Hub account</button><button id="switchAccountButton">Sign out current account</button><button class="account-close" id="closeAccountMenuButton">Close</button></div>
+          </div>
+        </header>
+
+        <section class="page-section" id="scheduleView">
+          <div class="page-heading-row">
+            <div>
+              <div class="eyebrow">TERM PLANNER <span class="eyebrow-dot"></span> DLSU GREEN + BLUE</div>
+              <h1>Plan your week <span class="heading-spark">✦</span></h1>
+              <p class="subheading">Drag a class onto the calendar. ArcherPlan flags collisions before you enlist.</p>
+            </div>
+            <div class="heading-controls">
+              <label class="auto-enlist-toggle" title="Automatically finalize this plan in Archers Hub when your enlistment window opens"><input id="autoEnlistToggle" type="checkbox" /><span class="toggle-track"><i></i></span><span class="toggle-copy"><strong>Instant auto-enlist</strong><small id="autoEnlistStatus">Off</small></span></label>
+              <button class="primary-button" id="preparePlanButton"><span>✦</span> Prepare enlistment</button>
+            </div>
+          </div>
+
+          <div class="status-strip">
+            <div class="status-item"><span class="status-icon blue">◷</span><div><span class="status-label">ENLISTMENT WINDOW</span><strong id="windowStatus">Manual dates</strong></div></div>
+            <div class="status-divider"></div>
+            <div class="status-item"><span class="status-icon green">✓</span><div><span class="status-label">PLAN STATUS</span><strong id="planStatus">Ready to review</strong></div></div>
+            <div class="status-divider"></div>
+            <div class="status-item source-status"><span class="status-icon violet">⌁</span><div><span class="status-label">LIVE SOURCES</span><strong><span class="source-pulse"></span><span id="archerEyeConnection">ArcherEye bridge ready</span><br><span class="source-pulse hub-pulse"></span><span id="archerHubConnection">Connect Archers Hub</span><br><span class="source-pulse curriculum-pulse"></span><span id="curriculumConnection">Curriculum waiting</span></strong></div></div>
+            <div class="status-spacer"></div>
+          </div>
+
+          <div class="planner-grid">
+            <section class="calendar-panel panel">
+              <div class="panel-header calendar-header">
+                <div><h2>Weekly calendar</h2><p>Philippine Standard Time · GMT+8</p></div>
+                <div class="calendar-actions"><div class="calendar-legend"><span><i class="legend-chip online-chip"></i>Online</span><span><i class="legend-chip onsite-chip"></i>Onsite</span><span><i class="legend-chip conflict-chip"></i>Conflict</span></div><div class="calendar-summary"><span><strong id="classCount">0</strong> classes</span><span><strong id="unitCount">0</strong> units</span><span class="summary-conflicts"><strong id="conflictCount">0</strong> conflicts</span></div><button class="icon-button" id="resetPlanButton" aria-label="Clear incoming-term plan">↺</button></div>
+              </div>
+              <div class="calendar-wrap">
+                <div class="calendar-grid" id="calendarGrid"></div>
+              </div>
+            </section>
+
+            <aside class="explorer-panel panel">
+              <div class="panel-header explorer-header"><div><h2>Course Finder</h2><p>Powered by the Archers Hub finder</p></div><div class="explorer-actions"><button class="icon-button" id="openCourseFinderButton" aria-label="Open Archers Hub Course Finder">↗</button><button class="icon-button" id="filterButton" aria-label="Filter classes">☷</button></div></div>
+              <div class="course-search-wrap"><div class="search-box"><span>⌕</span><input id="classSearch" placeholder="Search course, code, professor..." autocomplete="off" /><kbd>/</kbd></div><div class="search-suggestions" id="searchSuggestions" role="listbox" aria-label="Course suggestions"></div></div>
+              <div class="filter-row"><button class="filter-pill active" data-filter="all">All <span id="allCount">8</span></button><button class="filter-pill" data-filter="f2f">F2F</button><button class="filter-pill" data-filter="online">Online</button><button class="filter-pill" data-filter="hybrid">Hybrid</button></div>
+              <div class="class-list" id="classList" aria-label="Course finder results"></div>
+              <div class="explorer-footer"><span class="live-dot"></span><span id="courseFinderFooter">Sign in once, then search live incoming-term rows directly from Archers Hub</span></div>
+            </aside>
+          </div>
+        </section>
+
+        <section class="page-section hidden" id="advancedView">
+          <div class="page-heading-row compact-heading"><div><div class="eyebrow">LIVE CATALOG</div><h1>Advanced search</h1><p class="subheading">Search every incoming-term course, group matching classes underneath it, and watch the exact search for newly added sections.</p></div><div class="heading-actions"><button class="secondary-button" id="advancedWatchButton">☆ Watch this search</button><button class="primary-button" id="advancedRefreshButton"><span>↻</span> Refresh catalog</button></div></div>
+          <section class="advanced-search-panel panel">
+            <div class="advanced-search-top"><div class="search-box"><span>⌕</span><input id="advancedSearchInput" placeholder="Search course, code, professor, section..." autocomplete="off" /></div><button class="filter-disclosure" id="advancedFilterToggle" aria-expanded="false"><span>☷</span> Filters <b>⌄</b></button></div>
+            <div class="advanced-filters hidden" id="advancedFilters">
+              <label>Modality<select id="advancedModalityFilter"><option value="all">All modalities</option><option value="online">Online</option><option value="onsite">Onsite</option><option value="hybrid">Hybrid</option></select></label>
+              <label>Course group<select id="advancedCourseTypeFilter"><option value="all">All course groups</option><option value="ge">GE · General Education</option><option value="lc">LC · Lasallian Core</option><option value="misc">Misc · PE / NSTP / SAS</option><option value="other">Major / other</option></select></label>
+              <label>Professor<input id="advancedProfessorFilter" placeholder="Full or partial name" /></label>
+              <label>Day<select id="advancedDayFilter"><option value="all">Any day</option><option>Mon</option><option>Tue</option><option>Wed</option><option>Thu</option><option>Fri</option><option>Sat</option><option>Sun</option></select></label>
+              <label>Earliest start<input id="advancedMinTime" type="time" /></label>
+              <label>Latest end<input id="advancedMaxTime" type="time" /></label>
+              <label>Curriculum<select id="advancedCurriculumFilter"><option value="all">All courses</option><option value="part">Part of my curriculum</option><option value="not-part">Not part of curriculum</option></select></label>
+              <div class="advanced-checks"><span>Availability</span><label><input id="advancedHideFullOnline" type="checkbox" /> Hide full online</label><label><input id="advancedHideFullOnsite" type="checkbox" /> Hide full onsite</label><label><input id="advancedHideHybrid" type="checkbox" /> Hide full hybrid</label></div>
+            </div>
+          </section>
+          <div class="advanced-results-summary"><span><strong id="advancedResultCount">0</strong> matching section(s)</span><span>Incoming term · live Archers Hub catalog</span></div>
+          <div class="advanced-results" id="advancedResults"></div>
+        </section>
+
+        <section class="page-section hidden" id="watchlistView">
+          <div class="page-heading-row compact-heading"><div><div class="eyebrow">ENROLLMENT WATCH</div><h1>Watch complete courses</h1><p class="subheading">Track every incoming section for a course and alert when DLSU adds another class.</p></div><button class="primary-button" id="watchRefreshButton"><span>↻</span> Refresh watched courses</button></div>
+          <section class="watch-search-panel panel"><div><strong>Add a course watch</strong><span>Uses the same live Archers Hub suggestions as Course Finder.</span></div><div class="watch-search-wrap"><div class="search-box"><span>⌕</span><input id="watchCourseSearch" placeholder="Search course code or name..." autocomplete="off" /></div><div class="search-suggestions" id="watchCourseSuggestions"></div></div></section>
+            <div class="watch-grid" id="searchWatchGrid"></div><div class="watch-grid" id="classWatchGrid"></div><div class="watch-grid" id="watchGrid"></div>
+        </section>
+
+        <section class="page-section hidden" id="settingsView">
+          <div class="page-heading-row compact-heading"><div><div class="eyebrow">PREFERENCES</div><h1>Your planner settings</h1><p class="subheading">Keep the planning layer local and predictable.</p></div></div>
+          <div class="settings-grid">
+            <div class="settings-card panel"><div class="settings-card-head"><div><h2>Enlistment window</h2><p>Use portal detection when available, otherwise keep a manual window.</p></div><span class="setting-badge">Manual fallback</span></div><div class="settings-fields"><label>Window start<input id="windowStart" type="datetime-local" value="2026-08-24T09:00" /></label><label>Window end<input id="windowEnd" type="datetime-local" value="2026-08-28T23:59" /></label></div><button class="secondary-button" id="saveWindowButton">Save window</button></div>
+            <div class="settings-card panel"><div class="settings-card-head"><div><h2>Data connections</h2><p>Read-only sources used to enrich your plan.</p></div><span class="connected-badge"><span class="source-pulse"></span> Connected</span></div><div class="connection-row"><div class="connection-logo archer-logo">A</div><div><strong>ArcherEye</strong><span>Professor review signals and course tags</span></div><button class="secondary-button small-button" id="testArcherButton">Test live</button></div><div class="connection-row"><div class="connection-logo portal-logo">D</div><div><strong>DLSU Archers Hub</strong><span>Course Finder, term windows, and availability</span></div><button class="secondary-button small-button" id="portalSettingsButton">Open</button></div><div class="webhook-row"><label>Discord alert webhook<input id="discordWebhook" type="url" placeholder="https://discord.com/api/webhooks/..." /></label><label>Discord user ID to ping<input id="discordUserId" inputmode="numeric" placeholder="Optional numeric user ID" /></label><button class="secondary-button small-button" id="saveWebhookButton">Save & test</button></div><div class="automation-note"><span class="source-pulse"></span><span><strong>Direct enlistment request</strong> is mapped for final confirmation in the official portal when the student window opens.</span></div></div>
+          </div>
+        </section>
+
+        <section class="page-section hidden" id="prereqView">
+          <div class="page-heading-row compact-heading"><div><div class="eyebrow">GRADUATION PATH</div><h1>Calculator</h1><p class="subheading">Combine live Curriculum Progression, current-term units, and your flowchart to check whether the remaining chain and units still fit.</p></div><button class="primary-button" id="analyzePrereqsButton"><span>◇</span> Analyze progression</button></div>
+          <div class="prereq-layout">
+            <section class="settings-card panel prereq-inputs">
+              <div class="settings-card-head"><div><h2>Degree plan</h2><p>ArcherPlan assumes three regular terms per academic year and a maximum of 21 units per term.</p></div><span class="setting-badge">21 units / term</span></div>
+              <div class="prereq-fields three-fields"><label>Degree length<select id="degreeYears"><option value="3">3 years</option><option value="3.5">3.5 years</option><option value="4" selected>4 years</option></select></label><label>Completed terms<input id="termsCompleted" type="number" min="0" max="12" value="0" /></label><label>Current-term units<input id="currentTermUnits" type="number" min="0" max="21" value="0" /></label></div>
+              <label class="flowchart-upload" for="flowchartFile"><span class="upload-icon">⇧</span><strong>Upload flowchart PDF or image</strong><small id="flowchartFileStatus">No file selected</small><input id="flowchartFile" type="file" accept="application/pdf,image/*" /></label>
+              <div class="flowchart-parse-summary" id="flowchartParseSummary"><span>No interpreted flowchart yet.</span></div>
+              <label class="dependency-input">Interpreted prerequisite links<textarea id="prerequisiteLinks" rows="7" placeholder="CCPROG3: CCPROG2&#10;CSALGCM: CCDSTRU, ST-MATH"></textarea><span>PDF checklist tables preserve hard, soft, and co-requisite types. Image links are recognized locally and remain editable for review.</span></label>
+            </section>
+            <section class="panel prereq-results" id="prereqResults">
+              <div class="prereq-empty"><span>◇</span><strong>Ready for your progression</strong><p>Sync Curriculum Progression, choose your degree length, then analyze.</p></div>
+            </section>
+          </div>
+        </section>
+
+        <footer class="app-footer"><span>ArcherPlan Windows desktop · incoming-term planning, course watches, calculator, and instant auto-enlist.</span><span>v0.16 · grouped advanced search, GE filters, search watches, and ArcherEye sync</span></footer>
+      </main>
+    </div>
+
+    <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+    <div class="modal-backdrop hidden" id="planModalBackdrop"><div class="modal panel" role="dialog" aria-modal="true" aria-labelledby="planModalTitle"><button class="modal-close icon-button" id="closePlanModal" aria-label="Close">×</button><div class="modal-kicker">FINAL ARCHERS HUB CONFIRMATION</div><h2 id="planModalTitle">Submit your incoming-term plan</h2><p class="modal-copy">ArcherPlan will select these exact live sections in Archers Hub, run the portal’s own validations, and use its enlistment confirmation flow.</p><div class="modal-summary" id="modalSummary"></div><label class="submit-confirm"><input id="confirmSubmission" type="checkbox" /> <span>I reviewed the course codes, sections, schedules, units, and conflicts.</span></label><div class="submission-status" id="submissionStatus">Waiting for your confirmation.</div><div class="modal-actions"><button class="secondary-button" id="cancelModalButton">Keep editing</button><button class="secondary-button" id="openPortalFromModal">View portal</button><button class="primary-button" id="submitEnlistmentButton" disabled>Submit through Archers Hub</button></div></div></div>
+
+    <script type="module" src="/src/app.mjs"></script>
+  <!-- v0.10 · prerequisite-aware flowchart interpretation -->
+  </body>
+</html>
