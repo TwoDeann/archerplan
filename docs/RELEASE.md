@@ -28,6 +28,8 @@ npm run package
 
 Start the packaged `ArcherPlan.Desktop.exe`, verify the manual smoke checklist, and verify the archive checksum before publishing the archive as a GitHub Release asset. Do not commit the archive into the source repository.
 
+Pushing a semantic version tag such as `v0.19.0` starts `.github/workflows/release.yml`. GitHub Actions reruns validation, builds the self-contained package on a Windows runner, and publishes the ZIP and checksum as a GitHub Release.
+
 ## Versioning
 
-Use semantic versions for the desktop host and package name. Update `package.json`, `ArcherPlan.Desktop.csproj`, `CHANGELOG.md`, and the package script default together.
+Use semantic versions for the desktop host and package name. Update `ArcherPlan.Desktop.csproj`, `CHANGELOG.md`, and the package script default together; the package script accepts an explicit `-Version` for tagged releases.
