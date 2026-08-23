@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.5 — bounded advanced GE search and native request backpressure
+
+- Added a debounced, abortable Advanced Search lifecycle so typing a GE query does not queue one WebView2 request per keystroke.
+- Added an explicit matching-details mode for Advanced Search, allowing `GE` plus Online/Full filters to load matching live sections without expanding every course in the 1,280-course directory.
+- Limited one matching-details request to 180 course records and serialized desktop Course Finder requests to prevent native WebView2 overload.
+- Kept the Course Finder responsive by coalescing rapid keystrokes while preserving instant local suggestions.
+
 ## 0.19.4 — stable single-instance startup and shutdown
 
 - Added a per-user single-instance guard so launching ArcherPlan again restores the existing window instead of creating a blank second WebView2 host.

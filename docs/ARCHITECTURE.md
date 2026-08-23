@@ -49,12 +49,13 @@ The optional Chrome bridge reads visible ArcherEye profile pages and posts norma
 1. `Form1` creates a persistent WebView2 profile under `%LOCALAPPDATA%\ArcherPlan\WebView2`.
 2. `PortalConnector` opens Archers Hub and probes the signed-in state.
 3. `app.mjs` requests curriculum data, then requests the incoming-term Course Finder catalog.
-4. The connector caches the course directory and per-course section responses in the page context. Blank searches return the directory without opening every section detail, while exact course selections load only the selected course's live sections.
-5. The UI caps rendered section cards and progressively loads more, so a large incoming catalog does not create a 1,280-card DOM burst.
-6. The UI merges curriculum markers into every returned section, renders cards, and expands each section's complete meeting bundle onto the weekly calendar.
-7. ArcherEye hydration tries the local browser-bridge cache, then the public review RPC, preserving and scoring the full professor identity with bounded concurrency and retry backoff.
-8. Watch snapshots compare section keys, slot counts, and saved-search matches. Discord alerts are generated only for observed transitions.
-9. The enlistment modal requires explicit user confirmation before the native connector invokes the portal's submission flow.
+4. The connector caches the course directory and per-course section responses in the page context. Blank searches return the directory without opening every section detail, exact course selections load only the selected course's live sections, and Advanced Search requests matching details only for a bounded query such as `GE`.
+5. Advanced Search debounces and aborts superseded queries; the desktop host serializes Course Finder WebView2 requests and caps matching-detail expansion at 180 course records.
+6. The UI caps rendered section cards and progressively loads more, so a large incoming catalog does not create a 1,280-card DOM burst.
+7. The UI merges curriculum markers into every returned section, renders cards, and expands each section's complete meeting bundle onto the weekly calendar.
+8. ArcherEye hydration tries the local browser-bridge cache, then the public review RPC, preserving and scoring the full professor identity with bounded concurrency and retry backoff.
+9. Watch snapshots compare section keys, slot counts, and saved-search matches. Discord alerts are generated only for observed transitions.
+10. The enlistment modal requires explicit user confirmation before the native connector invokes the portal's submission flow.
 
 ## State ownership
 

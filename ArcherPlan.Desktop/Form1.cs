@@ -20,6 +20,7 @@ public sealed class Form1 : Form
     private readonly Panel _titleBar = new() { Height = 42, BackColor = Color.FromArgb(3, 45, 34) };
     private readonly NotifyIcon _trayIcon;
     private readonly CancellationTokenSource _shutdown = new();
+    private readonly SemaphoreSlim _courseFinderGate = new(1, 1);
     private readonly ConcurrentDictionary<string, JsonElement> _archerEyeByProfessor = new(StringComparer.OrdinalIgnoreCase);
     private JsonElement? _latestCourseFinder;
     private JsonElement? _latestCurriculum;
@@ -324,19 +325,30 @@ public sealed class Form1 : Form
         {
             var query = context.Request.QueryString["q"] ?? "";
             var selectedCourseId = context.Request.QueryString["courseId"] ?? "";
-            var result = await InvokeOnUiAsync(async () =>
+            var detailsMode = context.Request.QueryString["details"] ?? "directory";
+            var loadMatchingDetails = detailsMode.Equals("matching", StringComparison.OrdinalIgnoreCase);
+            await _courseFinderGate.WaitAsync(_shutdown.Token);
+            JsonElement result;
+            try
             {
-                if (_portal is null) return JsonSerializer.SerializeToElement(new { ok = false, status = "connector-unavailable" });
-                if (_eligibleCourseCodes.Count == 0)
+                result = await InvokeOnUiAsync(async () =>
                 {
-                    var curriculum = await _portal.SyncCurriculumAsync();
-                    StoreCurriculum(curriculum);
-                    PostToApp(new { type = "curriculum-result", data = curriculum });
-                }
-                var search = await _portal.SearchCoursesAsync(query, _eligibleCourseCodes, selectedCourseId);
-                if (search.TryGetProperty("offerings", out var offerings)) _latestCourseFinder = offerings.Clone();
-                return search;
-            });
+                    if (_portal is null) return JsonSerializer.SerializeToElement(new { ok = false, status = "connector-unavailable" });
+                    if (_eligibleCourseCodes.Count == 0)
+                    {
+                        var curriculum = await _portal.SyncCurriculumAsync();
+                        StoreCurriculum(curriculum);
+                        PostToApp(new { type = "curriculum-result", data = curriculum });
+                    }
+                    var search = await _portal.SearchCoursesAsync(query, _eligibleCourseCodes, selectedCourseId, loadMatchingDetails);
+                    if (search.TryGetProperty("offerings", out var offerings)) _latestCourseFinder = offerings.Clone();
+                    return search;
+                });
+            }
+            finally
+            {
+                _courseFinderGate.Release();
+            }
             await WriteJsonAsync(context, result);
             return;
         }

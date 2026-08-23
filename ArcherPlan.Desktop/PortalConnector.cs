@@ -153,17 +153,18 @@ internal sealed class PortalConnector : IDisposable
         return await ExecuteJsonAsync(script);
     }
 
-    public async Task<JsonElement> SearchCoursesAsync(string query, IReadOnlyCollection<string> eligibleCodes, string selectedCourseCreationId = "")
+    public async Task<JsonElement> SearchCoursesAsync(string query, IReadOnlyCollection<string> eligibleCodes, string selectedCourseCreationId = "", bool loadMatchingDetails = false)
     {
         await EnsureSessionReadyAsync();
         if (!IsConnected) return Error("Sign in to Archers Hub from ArcherPlan, then retry.", "authentication-required");
         var queryJson = JsonSerializer.Serialize(query ?? "");
         var eligibleJson = JsonSerializer.Serialize(eligibleCodes);
         var selectedIdJson = JsonSerializer.Serialize(selectedCourseCreationId ?? "");
+        var loadMatchingDetailsJson = JsonSerializer.Serialize(loadMatchingDetails);
         var script = $$$"""
         (async()=>{
           try{
-            const query={{{queryJson}}}.trim().toLowerCase(); const selectedId={{{selectedIdJson}}}.trim(); const eligible=new Set({{{eligibleJson}}}.map(x=>String(x).trim().toUpperCase()).filter(Boolean));
+            const query={{{queryJson}}}.trim().toLowerCase(); const selectedId={{{selectedIdJson}}}.trim(); const loadMatchingDetails={{{loadMatchingDetailsJson}}}; const eligible=new Set({{{eligibleJson}}}.map(x=>String(x).trim().toUpperCase()).filter(Boolean));
             const post=async(url,values={})=>{const response=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams(values).toString()});const text=await response.text();if(!response.ok)throw new Error('Archers Hub returned '+response.status);try{return JSON.parse(text)}catch{throw new Error('Archers Hub returned a sign-in page. Reconnect your account.')}};
             const pickArray=(object,keys)=>{if(Array.isArray(object))return object;for(const key of keys)if(Array.isArray(object?.[key]))return object[key];return[]};
              const cache=window.__archerplanCourseCache ||= {key:'',dropdowns:null,courses:null,normalized:null,details:{}};
@@ -179,7 +180,7 @@ internal sealed class PortalConnector : IDisposable
             const rank=item=>{const code=item.code.toLowerCase(),name=item.name.toLowerCase();if(code===query)return 0;if(code.startsWith(query))return 1;if(code.includes(query))return 2;if(name.startsWith(query))return 3;return 4};
             const matched=normalized.filter(item=>!query||item.code.toLowerCase().includes(query)||item.name.toLowerCase().includes(query)).sort((a,b)=>rank(a)-rank(b)||a.code.localeCompare(b.code));
             const suggestions=matched.slice(0,8).map(item=>({code:item.code,name:item.name,courseCreationId:String(item.courseCreationId||'')})); const exactMatches=matched.filter(item=>item.code.toLowerCase()===query); const selectedCourses=selectedId?matched.filter(item=>String(item.courseCreationId)===selectedId):(query?(exactMatches.length?exactMatches:matched):normalized);
-            const detailCandidates=selectedId?selectedCourses:(query?(exactMatches.length?exactMatches:[]):[]); const to24=value=>{const m=String(value).trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);if(!m)return'08:00';let h=Number(m[1])%12;if(m[3].toUpperCase()==='PM')h+=12;return String(h).padStart(2,'0')+':'+m[2]};
+            const detailCandidates=selectedId?selectedCourses:(loadMatchingDetails&&query?matched.slice(0,180):(query?(exactMatches.length?exactMatches:[]):[])); const detailLimited=loadMatchingDetails&&query&&matched.length>detailCandidates.length; const to24=value=>{const m=String(value).trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);if(!m)return'08:00';let h=Number(m[1])%12;if(m[3].toUpperCase()==='PM')h+=12;return String(h).padStart(2,'0')+':'+m[2]};
             const dayMap={MONDAY:'Mon',TUESDAY:'Tue',WEDNESDAY:'Wed',THURSDAY:'Thu',FRIDAY:'Fri',SATURDAY:'Sat',SUNDAY:'Sun'}; const offerings=[];
              for(const course of detailCandidates){const detailKey=String(course.courseCreationId||course.code);const response=cache.details[detailKey] || (cache.details[detailKey]=await post('/CourseFinder/GetCFData/',{Campusno:campusId,AcademicSession:sessionId,Courseid:course.courseCreationId}));const rows=pickArray(response,['CFData','CourseFinderData','CourseSectionData','Data','Result']);
               for(const row of rows){const schedule=String(row.SCHEDULE||row.SCHEDULES||row.SCHEDULE_DISPLAY||'');const meetings=[];const re=/\[\s*([A-Z]+)\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))\s*:\s*([^\]]+)\]/gi;let match;while((match=re.exec(schedule)))meetings.push({day:dayMap[match[1].toUpperCase()]||match[1],start:to24(match[2]),end:to24(match[3]),room:match[4].replace(/^Room\s*-\s*/i,'').trim()});
@@ -188,7 +189,7 @@ internal sealed class PortalConnector : IDisposable
               }
             }
             // Compatibility marker retained for the normalized directory: courses=normalized; }).filter(item=>item.code);
-             const courses=(query?matched:normalized).map(item=>({code:item.code,name:item.name,courseCreationId:String(item.courseCreationId||'')})); return {ok:true,live:true,source:'direct:/CourseFinder/GetCourseList + /CourseFinder/GetCFData',campus:{id:campusId,name:campus.CAMPUSNAME||campus.CAMPUS_NAME},term:{id:sessionId,name:session.ACADEMIC_SESSION_NAME||session.SESSION_NAME},query,totalEligible:normalized.length,courseCount:detailCandidates.length,courses,suggestions,offerings};
+            const courses=(query?matched:normalized).map(item=>({code:item.code,name:item.name,courseCreationId:String(item.courseCreationId||'')})); return {ok:true,live:true,source:'direct:/CourseFinder/GetCourseList + /CourseFinder/GetCFData',campus:{id:campusId,name:campus.CAMPUSNAME||campus.CAMPUS_NAME},term:{id:sessionId,name:session.ACADEMIC_SESSION_NAME||session.SESSION_NAME},query,totalEligible:normalized.length,courseCount:detailCandidates.length,detailLimited,courses,suggestions,offerings};
           }catch(error){return {ok:false,status:'request-failed',message:String(error?.message||error)}}
         })()
         """;

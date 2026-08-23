@@ -54,6 +54,7 @@ let advancedSearchWatches = [];
 let advancedSearchWatchSnapshots = new Map();
 let advancedSearchTimer = null;
 let advancedSearchSerial = 0;
+let advancedSearchController = null;
 let advancedVisibleLimit = ADVANCED_PAGE_SIZE;
 let sourceRefreshPromise = null;
 const archerEyeByProfessor = new Map();
@@ -314,7 +315,7 @@ function applySessionState(result) {
   if (bootstrappedAccountId !== account.id) {
     bootstrappedAccountId = account.id;
     sendNative("curriculum-sync");
-    requestCourseSearch(searchQuery);
+    scheduleCourseSearch(searchQuery);
   }
 }
 
@@ -656,7 +657,8 @@ function advancedCourseMatches(item, definition = advancedSearchDefinition()) {
   const rawQuery = String(definition.query || "").trim().toLowerCase();
   const queryTokens = rawQuery.split(/\s+/).filter(Boolean);
   const professor = exactProfessorName(item.professor).toLowerCase();
-  const haystack = [item.code, item.name, item.professor, item.section, item.modality, ...(item.days || [])].join(" ").toLowerCase();
+  const days = Array.isArray(item.days) ? item.days : [item.days || ""];
+  const haystack = [item.code, item.name, item.professor, item.section, item.modality, ...days].join(" ").toLowerCase();
   const group = courseGroupFor(item);
   const modality = itemModality(item);
   for (const token of queryTokens) {
@@ -740,13 +742,19 @@ function renderAdvancedResults() {
 
 async function loadAdvancedSearch(force = false) {
   if (!force && advancedCatalogLoaded) { renderAdvancedResults(); return; }
+  clearTimeout(advancedSearchTimer);
+  advancedSearchTimer = null;
+  advancedSearchController?.abort();
+  advancedSearchController = new AbortController();
+  const controller = advancedSearchController;
   advancedVisibleLimit = ADVANCED_PAGE_SIZE;
   const serial = ++advancedSearchSerial;
   advancedSearchLoading = true;
   renderAdvancedResults();
   try {
     const query = advancedSearchFetchQuery();
-    const response = await fetch(`/api/coursefinder/search?q=${encodeURIComponent(query)}&courseId=`, { cache: "no-store" });
+    const details = query ? "matching" : "directory";
+    const response = await fetch(`/api/coursefinder/search?q=${encodeURIComponent(query)}&courseId=&details=${details}`, { cache: "no-store", signal: controller.signal });
     const result = await response.json();
     if (serial !== advancedSearchSerial) return;
     if (result?.ok && Array.isArray(result.offerings)) {
@@ -755,7 +763,10 @@ async function loadAdvancedSearch(force = false) {
       advancedCatalogLoaded = true;
       await processAdvancedSearchWatches(result.offerings);
     } else if (!advancedSearchCourses.length) advancedSearchCourses = [...classCatalog];
-  } catch { if (serial === advancedSearchSerial) advancedSearchCourses = [...classCatalog]; }
+  } catch (error) {
+    if (error?.name === "AbortError") return;
+    if (serial === advancedSearchSerial) advancedSearchCourses = [...classCatalog];
+  }
   if (serial !== advancedSearchSerial) return;
   advancedSearchLoading = false;
   renderAdvancedResults();
@@ -845,6 +856,8 @@ function sendNative(action, payload = {}) {
 
 async function requestCourseSearch(query = searchQuery, courseCreationId = "") {
   const requestedQuery = String(query || "").trim();
+  clearTimeout(courseSearchTimer);
+  courseSearchTimer = null;
   hideSuggestions();
   if (!requestedQuery && courseCatalogLoaded && classCatalog.length) { finderLoading = false; finderVisibleLimit = FINDER_PAGE_SIZE; renderClassList(); return; }
   courseSearchController?.abort();
@@ -866,6 +879,14 @@ async function requestCourseSearch(query = searchQuery, courseCreationId = "") {
     setText("#archerHubConnection", "Course Finder request failed");
     renderClassList();
   }
+}
+
+function scheduleCourseSearch(query = searchQuery, courseCreationId = "", delay = 120) {
+  clearTimeout(courseSearchTimer);
+  courseSearchTimer = setTimeout(() => {
+    courseSearchTimer = null;
+    requestCourseSearch(query, courseCreationId);
+  }, delay);
 }
 
 function applyCurriculumResult(result) {
@@ -1418,9 +1439,8 @@ function initEvents() {
     searchQuery = event.target.value;
     suppressCourseSuggestions = false;
     finderVisibleLimit = FINDER_PAGE_SIZE;
-    clearTimeout(courseSearchTimer);
     renderClassList();
-    requestCourseSearch(searchQuery);
+    scheduleCourseSearch(searchQuery);
   });
   $$(".filter-pill").forEach((button) => button.addEventListener("click", () => { activeFilter = button.dataset.filter; $$(".filter-pill").forEach((item) => item.classList.toggle("active", item === button)); renderClassList(); }));
   $("#resetPlanButton").addEventListener("click", () => { seedPlan(); renderCalendar(); renderClassList(); showToast("Incoming-term plan cleared.", "success"); });
@@ -1450,8 +1470,8 @@ function initEvents() {
   $("#flowchartFile").addEventListener("change", async (event) => { try { await readFlowchartFile(event.target.files?.[0]); renderPrerequisiteResults(false); } catch (error) { $("#flowchartFileStatus").textContent = error.message || "Flowchart read failed"; showToast(error.message || "Flowchart read failed.", "error"); } });
   $("#watchCourseSearch").addEventListener("input", (event) => { watchSearchQuery = event.target.value; requestWatchCourseSuggestions(watchSearchQuery); });
   $("#advancedFilterToggle").addEventListener("click", () => { const panel = $("#advancedFilters"); const open = panel.classList.toggle("hidden") === false; $("#advancedFilterToggle").setAttribute("aria-expanded", String(open)); });
-  $("#advancedSearchInput").addEventListener("input", (event) => { advancedSearchQuery = event.target.value; advancedCatalogLoaded = false; saveAccountData(); loadAdvancedSearch(true); });
-  [["advancedModalityFilter", "modality"], ["advancedCourseTypeFilter", "courseType"], ["advancedProfessorFilter", "professor"], ["advancedDayFilter", "day"], ["advancedMinTime", "minTime"], ["advancedMaxTime", "maxTime"], ["advancedCurriculumFilter", "curriculum"]].forEach(([id, key]) => $("#" + id).addEventListener("input", (event) => { advancedSearchFilters[key] = event.target.value; if (key === "courseType") advancedCatalogLoaded = false; saveAccountData(); if (key === "courseType") { clearTimeout(advancedSearchTimer); advancedSearchTimer = setTimeout(() => loadAdvancedSearch(true), 260); } else renderAdvancedResults(); }));
+  $("#advancedSearchInput").addEventListener("input", (event) => { advancedSearchQuery = event.target.value; advancedCatalogLoaded = false; saveAccountData(); clearTimeout(advancedSearchTimer); advancedSearchTimer = setTimeout(() => { advancedSearchTimer = null; loadAdvancedSearch(true); }, 180); renderAdvancedResults(); });
+  [["advancedModalityFilter", "modality"], ["advancedCourseTypeFilter", "courseType"], ["advancedProfessorFilter", "professor"], ["advancedDayFilter", "day"], ["advancedMinTime", "minTime"], ["advancedMaxTime", "maxTime"], ["advancedCurriculumFilter", "curriculum"]].forEach(([id, key]) => $("#" + id).addEventListener("input", (event) => { advancedSearchFilters[key] = event.target.value; if (key === "courseType") advancedCatalogLoaded = false; saveAccountData(); if (key === "courseType") { clearTimeout(advancedSearchTimer); advancedSearchTimer = setTimeout(() => { advancedSearchTimer = null; loadAdvancedSearch(true); }, 180); } else renderAdvancedResults(); }));
   [["advancedHideFullOnline", "hideFullOnline"], ["advancedHideFullOnsite", "hideFullOnsite"], ["advancedHideHybrid", "hideHybrid"]].forEach(([id, key]) => $("#" + id).addEventListener("change", (event) => { advancedSearchFilters[key] = event.target.checked; saveAccountData(); renderAdvancedResults(); }));
   $("#advancedRefreshButton").addEventListener("click", () => { advancedCatalogLoaded = false; loadAdvancedSearch(true); });
   $("#advancedWatchButton").addEventListener("click", toggleAdvancedSearchWatch);
