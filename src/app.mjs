@@ -799,7 +799,7 @@ function renderSuggestions() {
   if (!matches.length) { hideSuggestions(); return; }
   suggestions.innerHTML = matches.map((item, index) => `<button class="suggestion-chip ${index === 0 ? "active" : ""}" data-suggestion-code="${escapeHtml(item.code)}" data-suggestion-id="${escapeHtml(item.courseCreationId || "")}"><strong>${escapeHtml(item.code)}</strong><span>${escapeHtml(item.name)}</span></button>`).join("");
   suggestions.classList.add("visible");
-  $$('[data-suggestion-code]').forEach((button) => button.addEventListener("click", () => { suppressCourseSuggestions = true; searchQuery = button.dataset.suggestionCode; $("#classSearch").value = searchQuery; hideSuggestions(); $("#classSearch").blur(); requestCourseSearch(searchQuery, button.dataset.suggestionId || ""); }));
+  $$('[data-suggestion-code]').forEach((button) => button.addEventListener("click", () => { suppressCourseSuggestions = true; const section = parseCourseSearchQuery(searchQuery).sectionQuery; searchQuery = [button.dataset.suggestionCode, section].filter(Boolean).join(" "); $("#classSearch").value = searchQuery; hideSuggestions(); $("#classSearch").blur(); requestCourseSearch(searchQuery, button.dataset.suggestionId || ""); }));
 }
 
 function renderWatchCourseSuggestions() {
