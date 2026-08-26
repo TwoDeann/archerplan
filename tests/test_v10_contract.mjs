@@ -26,6 +26,6 @@ assert.match(parser, /"corequisite"/);
 assert.match(parser, /OcrEngine\.TryCreateFromUserProfileLanguages/);
 assert.match(form, /FlowchartParser\.ParseAsync/);
 assert.match(project, /net8\.0-windows10\.0\.22621\.0/);
-assert.equal(JSON.parse(pkg).version, "0.19.10");
+assert.equal(JSON.parse(pkg).version, "0.19.11");
 
 console.log("PASS: ArcherPlan v0.10 structured PDF and local image flowchart prerequisite interpretation contract");

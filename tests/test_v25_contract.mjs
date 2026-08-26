@@ -10,7 +10,7 @@ const [app, domain, form, portal, pkg] = await Promise.all([
   readFile(new URL("package.json", root), "utf8")
 ]);
 
-assert.equal(JSON.parse(pkg).version, "0.19.10");
+assert.equal(JSON.parse(pkg).version, "0.19.11");
 assert.match(domain, /parseCourseSearchQuery/);
 assert.match(domain, /sectionQuery/);
 assert.match(app, /parseCourseSearchQuery/);
@@ -30,4 +30,4 @@ assert.match(portal, /isStep2Active/);
 assert.match(portal, /totalCount:plan\.length/);
 assert.match(portal, /document\.querySelector\('#btnEnlistment'\)/);
 
-console.log("PASS: ArcherPlan v0.19.10 countdown-gated Step 2 Save & Next, durable persistence, and section search contract");
+console.log("PASS: ArcherPlan v0.19.11 countdown-gated Step 2 Save & Next, durable persistence, and section search contract");

@@ -21,6 +21,7 @@ export function conflictsFor(events) {
   const conflictIds = new Set();
   for (let i = 0; i < events.length; i += 1) {
     for (let j = i + 1; j < events.length; j += 1) {
+      if (events[i]?.classId && events[i].classId === events[j]?.classId) continue;
       if (overlaps(events[i], events[j])) {
         conflictIds.add(events[i].id);
         conflictIds.add(events[j].id);
@@ -34,6 +35,7 @@ export function countConflicts(events) {
   let count = 0;
   for (let i = 0; i < events.length; i += 1) {
     for (let j = i + 1; j < events.length; j += 1) {
+      if (events[i]?.classId && events[i].classId === events[j]?.classId) continue;
       if (overlaps(events[i], events[j])) count += 1;
     }
   }

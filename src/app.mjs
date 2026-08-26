@@ -200,7 +200,12 @@ async function fetchArcherEyeDirect(professor) {
 }
 
 function classMeetings(classItem) {
-  return meetingOccurrences(classItem).filter((meeting) => DAY_NAMES.includes(meeting.day));
+  const unique = new Map();
+  meetingOccurrences(classItem).filter((meeting) => DAY_NAMES.includes(meeting.day)).forEach((meeting) => {
+    const key = [meeting.day, meeting.start, meeting.end, meeting.room, meeting.modality].join("|");
+    if (!unique.has(key)) unique.set(key, meeting);
+  });
+  return [...unique.values()];
 }
 
 function savedAccounts() {
@@ -457,7 +462,7 @@ function updateMetrics(conflicts = conflictsFor(planOccurrences)) {
   const units = uniqueIds.reduce((sum, id) => sum + (cloneClass(id)?.credits || 0), 0);
   $("#classCount").textContent = uniqueIds.length;
   $("#unitCount").textContent = units;
-  $("#conflictCount").textContent = conflicts.size ? Math.ceil(conflicts.size / 2) : 0;
+  $("#conflictCount").textContent = countConflicts(planOccurrences);
   const conflictFoot = $("#conflictFoot");
   if (conflictFoot) conflictFoot.textContent = conflicts.size ? "Choose another section to resolve" : "Everything fits cleanly";
   $("#planStatus").textContent = conflicts.size ? "Needs a schedule fix" : "Ready to review";

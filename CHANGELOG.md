@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.11 — Ignore same-section meeting duplicates in conflict detection
+
+- Prevents a section's own bundled or duplicate meeting occurrences from being flagged as schedule conflicts.
+- Counts actual conflicting class pairs instead of estimating from marked event IDs.
+
 ## 0.19.10 — Step 1 to Step 2 advancement and dynamic Step 3 review sync
 
 - Advances through the enrollment flow's non-final Step 1/Next transition when Step 2 rows are not immediately rendered.

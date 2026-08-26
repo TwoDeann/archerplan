@@ -30,7 +30,7 @@ assert.match(program, /SingleInstance/);
 assert.match(program, /FocusExistingInstance/);
 assert.match(packaging, /PublishTrimmed=false/);
 assert.doesNotMatch(packaging, /PublishTrimmed=true/);
-assert.match(csproj, /<Version>0\.19\.10<\/Version>/);
+assert.match(csproj, /<Version>0\.19\.11<\/Version>/);
 assert.match(changelog, /0\.19\.5 — bounded advanced GE search and native request backpressure/);
 
 console.log("PASS: ArcherPlan v0.19.5 single-instance startup, port fallback, and stable WinForms packaging contract");
