@@ -29,7 +29,7 @@ assert.match(html, /data-view="prereq"[^>]*>[\s\S]*Calculator/);
 assert.doesNotMatch(html, /<div class="metric-grid">/);
 assert.match(html, /calendar-legend[\s\S]*online-chip[\s\S]*Online/);
 assert.match(html, /calendar-legend[\s\S]*onsite-chip[\s\S]*Onsite/);
-assert.match(app, /classMeetings\(classItem\)\.forEach/);
+assert.match(app, /const meetings = classMeetings\(classItem\)/);
 assert.doesNotMatch(app, /const days = dayOverride/);
 assert.match(app, /day-event-heading/);
 assert.match(app, /day-event-prof/);

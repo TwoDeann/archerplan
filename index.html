@@ -81,7 +81,7 @@
             </div>
             <div class="heading-controls">
               <label class="auto-enlist-toggle" title="Automatically use Archers Hub Save &amp; Next when your enlistment window opens"><input id="autoEnlistToggle" type="checkbox" /><span class="toggle-track"><i></i></span><span class="toggle-copy"><strong>Instant auto-enlist</strong><small id="autoEnlistStatus">Off</small></span></label>
-              <button class="secondary-button" id="syncEnlistmentButton"><span>↻</span> Sync saved <small id="enlistmentSyncStatus">Not synced</small></button><button class="primary-button" id="preparePlanButton" title="Capture the current incoming-term plan; with Instant auto-enlist on, submit it through Save &amp; Next when the window opens"><span>✦</span> Prepare Save &amp; Next</button>
+               <button class="secondary-button" id="syncEnlistmentButton"><span>↻</span> Sync saved <small id="enlistmentSyncStatus">Not synced</small></button><button class="primary-button" id="preparePlanButton" title="Stage only changed incoming-term classes for review; no portal action is taken until Save &amp; Next is explicitly confirmed"><span>✦</span> Prepare Save &amp; Next</button>
             </div>
           </div>
 
@@ -98,8 +98,14 @@
                 <div><h2>Weekly calendar</h2><p>Philippine Standard Time · GMT+8</p></div>
                 <div class="calendar-actions"><div class="calendar-legend"><span><i class="legend-chip online-chip"></i>Online</span><span><i class="legend-chip onsite-chip"></i>Onsite</span><span><i class="legend-chip conflict-chip"></i>Conflict</span></div><div class="calendar-summary"><span><strong id="classCount">0</strong> classes</span><span><strong id="unitCount">0</strong> units</span><span class="summary-conflicts"><strong id="conflictCount">0</strong> conflicts</span></div><button class="icon-button" id="resetPlanButton" aria-label="Clear incoming-term plan">↺</button></div>
               </div>
+              <div class="planner-buckets" aria-label="Planner registration status">
+                <section class="planner-bucket registered-bucket"><div class="planner-bucket-heading"><span>ALREADY REGISTERED</span><strong id="registeredClassCount">0</strong></div><div class="planner-course-list" id="registeredClassList"></div></section>
+                <section class="planner-bucket pending-bucket"><div class="planner-bucket-heading"><span>NOT YET REGISTERED</span><strong id="pendingClassCount">0</strong></div><div class="planner-course-list" id="pendingClassList"></div></section>
+              </div>
+              <div class="plan-changes" id="planChanges" aria-live="polite"></div>
               <div class="calendar-wrap">
                 <div class="calendar-grid" id="calendarGrid"></div>
+                <div class="calendar-loading hidden" id="scheduleLoadingOverlay" role="status"><span class="loading-spinner"></span><strong>Syncing saved classes from Archers Hub…</strong><small>Registered classes will stay unchanged.</small></div>
               </div>
             </section>
 
@@ -167,7 +173,7 @@
     </div>
 
     <div class="toast-stack" id="toastStack" aria-live="polite"></div>
-    <div class="modal-backdrop hidden" id="planModalBackdrop"><div class="modal panel" role="dialog" aria-modal="true" aria-labelledby="planModalTitle"><button class="modal-close icon-button" id="closePlanModal" aria-label="Close">×</button><div class="modal-kicker">ARCHERS HUB SAVE &amp; NEXT</div><h2 id="planModalTitle">Save your incoming-term plan</h2><p class="modal-copy">ArcherPlan will select these exact live sections, run Archers Hub validations, and use Save &amp; Next to stop at the review step. Final Submit is never clicked.</p><div class="modal-summary" id="modalSummary"></div><label class="submit-confirm"><input id="confirmSubmission" type="checkbox" /> <span>I reviewed the course codes, sections, schedules, units, and conflicts.</span></label><div class="submission-status" id="submissionStatus">Waiting for your confirmation.</div><div class="modal-actions"><button class="secondary-button" id="cancelModalButton">Keep editing</button><button class="secondary-button" id="openPortalFromModal">View portal</button><button class="primary-button" id="submitEnlistmentButton" disabled>Save &amp; Next through Archers Hub</button></div></div></div>
+    <div class="modal-backdrop hidden" id="planModalBackdrop"><div class="modal panel" role="dialog" aria-modal="true" aria-labelledby="planModalTitle"><button class="modal-close icon-button" id="closePlanModal" aria-label="Close">×</button><div class="modal-kicker">ARCHERS HUB SAVE &amp; NEXT</div><h2 id="planModalTitle">Review staged changes</h2><p class="modal-copy">Only changed, not-yet-registered sections are listed. Registered sections are preserved and Final Submit is never clicked.</p><div class="modal-summary" id="modalSummary"></div><label class="submit-confirm"><input id="confirmSubmission" type="checkbox" /> <span>I reviewed the changed course codes, sections, schedules, units, and conflicts.</span></label><div class="submission-status" id="submissionStatus">Prepare a plan to stage changed classes.</div><div class="modal-actions"><button class="secondary-button" id="cancelModalButton">Keep editing</button><button class="secondary-button" id="openPortalFromModal">View portal</button><button class="primary-button" id="submitEnlistmentButton" disabled>Save &amp; Next through Archers Hub</button></div></div></div>
 
     <script type="module" src="/src/app.mjs"></script>
   <!-- v0.10 · prerequisite-aware flowchart interpretation -->

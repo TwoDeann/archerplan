@@ -1,3 +1,12 @@
+## 0.19.19 — registered/pending planner split and staged Save & Next changes
+
+- Separated synced Archers Hub registrations from editable, not-yet-registered incoming-term classes.
+- Sync now keeps registered classes read-only in the planner and submits only pending additions without reconciliation removals.
+- Prepare Save & Next now stages a compact diff containing only `+` additions and `−` removals; it never sends a portal action by itself.
+- Preserved Course Finder meeting modality and schedules when Step 3 exposes only human-readable rows.
+- Added schedule-sync and search loading indicators plus durable registered/baseline planner persistence.
+- Advanced Search now marks registered sections as read-only instead of offering a second planner addition.
+
 ## 0.19.18 — parse live Step 3 registered-course rows
 - Matches the live Archers Hub `#tblRegisteredCourses` structure observed in Chrome, including its visible column layout and rows with no hidden creation IDs.
 - Extracts course code, name, credits, section, and the full two-day schedule from the rendered Step 3 table instead of treating the entire row as a course name.

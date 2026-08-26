@@ -10,7 +10,8 @@ assert.match(app, /function mergeUniqueClassCatalog\(items\)/);
 assert.match(app, /function replaceClassCatalog\(items\)/);
 assert.match(app, /dedupePlanOccurrences\(storedOccurrences\.flatMap/);
 assert.match(app, /const savedClasses = mergeUniqueClassCatalog/);
-assert.match(app, /planOccurrences = dedupePlanOccurrences\(syncedClasses\.flatMap/);
+assert.match(app, /planOccurrences = dedupePlanOccurrences\(planOccurrences\.filter/);
+assert.match(app, /registeredClasses = \[\.\.\.registeredByIdentity\.values\(\)\]/);
 assert.match(portal, /const identityKey=item=>/);
 assert.match(portal, /'code:'\+code\+'\|section:'\+section/);
 

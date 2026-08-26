@@ -16,7 +16,8 @@ assert.match(app, /enlistmentSyncRetryCount/);
 assert.match(app, /savedEnlistmentKeys/);
 assert.match(app, /savedKeys: \[\.\.\.savedEnlistmentKeys\]/);
 assert.match(app, /function prepareSaveAndNext\(\)/);
-assert.match(app, /autoEnlistTick\(\);/);
-assert.match(html, /Capture the current incoming-term plan/);
+assert.match(app, /function pendingPlanChanges\(\)/);
+assert.doesNotMatch(app.slice(app.indexOf("function prepareSaveAndNext"), app.indexOf("function closePlanModal")), /autoEnlistTick\(\);/);
+assert.match(html, /Stage only changed incoming-term classes for review/);
 
 console.log("PASS: ArcherPlan v0.19.17 bounded status sync, retry recovery, and prepared Save & Next contract");

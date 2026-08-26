@@ -14,6 +14,9 @@ const termCatalogs = { incoming: [] };
 let activeFilter = "all";
 let searchQuery = "";
 let planOccurrences = [];
+let registeredClasses = [];
+let pendingBaselineClasses = [];
+let scheduleLoading = false;
 let draggedPayload = null;
 let activeTerm = "incoming";
 let curriculumCourses = [];
@@ -224,6 +227,66 @@ function classIdentity(item) {
   return courseCreationId || sectionCreationId ? `id:${courseCreationId}|section:${sectionCreationId}` : "";
 }
 
+function isRegisteredClass(item) {
+  const identity = classIdentity(item);
+  return Boolean(identity && (registeredClasses.some((candidate) => classIdentity(candidate) === identity) || savedEnlistmentKeys.has(identity)));
+}
+
+function pendingPlanClasses() {
+  return [...new Set(planOccurrences.map((event) => event.classId))].map(cloneClass).filter(Boolean).filter((item) => !isRegisteredClass(item));
+}
+
+function registeredCalendarOccurrences() {
+  return registeredClasses.flatMap((classItem) => classMeetings(classItem).map((meeting, index) => ({ id: `registered-${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality, registered: true })));
+}
+
+function calendarOccurrences() { return [...registeredCalendarOccurrences(), ...planOccurrences]; }
+
+function setScheduleLoading(loading, message = "Syncing saved classes from Archers Hub…") {
+  scheduleLoading = Boolean(loading);
+  const grid = $("#calendarGrid");
+  if (grid) grid.classList.toggle("is-loading", scheduleLoading);
+  const overlay = $("#scheduleLoadingOverlay");
+  if (overlay) {
+    overlay.classList.toggle("hidden", !scheduleLoading);
+    overlay.querySelector("strong")?.replaceChildren(document.createTextNode(message));
+  }
+}
+
+function classMap(items) {
+  return new Map(items.map((item) => [classIdentity(item), item]).filter(([key]) => key));
+}
+
+function pendingPlanChanges() {
+  const baseline = classMap(pendingBaselineClasses);
+  const current = classMap(pendingPlanClasses());
+  const changes = [];
+  current.forEach((item, identity) => { if (!baseline.has(identity)) changes.push({ type: "added", item }); });
+  baseline.forEach((item, identity) => { if (!current.has(identity)) changes.push({ type: "removed", item }); });
+  return changes.sort((left, right) => `${left.type}:${left.item.code}:${left.item.section}`.localeCompare(`${right.type}:${right.item.code}:${right.item.section}`));
+}
+
+function renderPlannerBuckets() {
+  const registeredHost = $("#registeredClassList");
+  const pendingHost = $("#pendingClassList");
+  const registered = [...registeredClasses].sort((left, right) => `${left.code}${left.section}`.localeCompare(`${right.code}${right.section}`));
+  const pending = pendingPlanClasses().sort((left, right) => `${left.code}${left.section}`.localeCompare(`${right.code}${right.section}`));
+  if (registeredHost) registeredHost.innerHTML = registered.length ? registered.map((item) => `<span class="planner-course-pill registered"><strong>${escapeHtml(item.code)}</strong><small>${escapeHtml(item.section || "TBA")} · Already registered</small></span>`).join("") : `<span class="planner-empty">No registered classes synced yet.</span>`;
+  if (pendingHost) pendingHost.innerHTML = pending.length ? pending.map((item) => `<span class="planner-course-pill pending"><strong>${escapeHtml(item.code)}</strong><small>${escapeHtml(item.section || "TBA")} · Not yet registered</small></span>`).join("") : `<span class="planner-empty">Add incoming-term classes from Course Finder.</span>`;
+  setText("#registeredClassCount", String(registered.length));
+  setText("#pendingClassCount", String(pending.length));
+  renderPlanChanges();
+}
+
+function renderPlanChanges() {
+  const host = $("#planChanges");
+  if (!host) return;
+  const changes = pendingPlanChanges();
+  const additions = changes.filter((change) => change.type === "added").length;
+  const removals = changes.filter((change) => change.type === "removed").length;
+  host.innerHTML = `<div class="change-heading"><div><span>PREPARED SAVE &amp; NEXT</span><strong>${changes.length ? `${additions} added · ${removals} removed` : "No pending changes"}</strong></div><small>${changes.length ? "Only changed, not-yet-registered classes are staged. Registered classes stay untouched." : "Registered classes stay in the planner; add a new class to stage it."}</small></div>${changes.length ? `<div class="change-list">${changes.map((change) => { const item = change.item; const prefix = change.type === "added" ? "+" : "−"; return `<div class="plan-change ${change.type}"><b>${prefix}</b><div><strong>${escapeHtml(item.code)} · ${escapeHtml(item.section || "TBA")}</strong><span>${escapeHtml(item.name || "Incoming-term class")} · ${escapeHtml(item.days?.join(" · ") || "Schedule pending")} · ${formatTime(item.start)}–${formatTime(item.end)}</span></div><em>${change.type === "added" ? "New" : "Removed"}</em></div>`; }).join("")}</div>` : ""}`;
+}
+
 function dedupePlanOccurrences(events) {
   const seen = new Set();
   return events.filter((event) => {
@@ -260,6 +323,8 @@ function replaceClassCatalog(items) {
   const canonicalByIdentity = new Map(next.map((item) => [classIdentity(item), item.id]));
   const remap = new Map(previous.map((item) => [item.id, canonicalByIdentity.get(classIdentity(item)) || item.id]));
   planOccurrences = dedupePlanOccurrences(planOccurrences.map((event) => ({ ...event, classId: remap.get(event.classId) || event.classId })));
+  registeredClasses = registeredClasses.map((item) => next.find((candidate) => classIdentity(candidate) === classIdentity(item)) || item);
+  pendingBaselineClasses = pendingBaselineClasses.map((item) => next.find((candidate) => classIdentity(candidate) === classIdentity(item)) || item);
   classCatalog = next;
   return next;
 }
@@ -296,6 +361,8 @@ function saveAccountData() {
   const plannedClasses = cachedIds.map(cloneClass).filter(Boolean);
   const values = new Map([
     ["plan", { classes: plannedClasses, occurrences: planOccurrences }],
+    ["registeredClasses", registeredClasses],
+    ["pendingBaselineClasses", pendingBaselineClasses],
     ["watchlist", [...watchlistIds]],
     ["watchCourses", [...courseWatchCodes]],
     ["watchedOfferingKeys", [...watchedOfferingKeys]],
@@ -350,9 +417,12 @@ function loadAccountData(account) {
   enlistmentStatusSynced = storageGet(accountStorageKey("enlistmentStatusSynced"), "0") === "1";
   savedEnlistmentKeys = new Set(storageArray(accountStorageKey("savedEnlistmentKeys")));
   const storedPlan = storageJson(accountStorageKey("plan"), { classes: [], occurrences: [] });
+  const storedRegistered = storageJson(accountStorageKey("registeredClasses"), []);
+  registeredClasses = Array.isArray(storedRegistered) ? storedRegistered : [];
   classCatalog = [];
   const storedClasses = Array.isArray(storedPlan.classes) ? storedPlan.classes : [];
-  replaceClassCatalog(storedClasses);
+  replaceClassCatalog([...storedClasses, ...registeredClasses]);
+  if (!registeredClasses.length && savedEnlistmentKeys.size) registeredClasses = classCatalog.filter((item) => savedEnlistmentKeys.has(classIdentity(item)));
   courseDirectory = [];
   courseCatalogLoaded = false;
   termCatalogs.incoming = classCatalog;
@@ -369,6 +439,9 @@ function loadAccountData(account) {
     const meeting = classMeetings(classItem).find((candidate) => candidate.day === event.day && candidate.start === event.start && candidate.end === event.end) || classMeetings(classItem).find((candidate) => candidate.day === event.day);
     return meeting ? [{ id: String(event.id || `${classItem.id}-${meeting.day}`), classId: classItem.id, day: meeting.day, start: event.start || meeting.start, end: event.end || meeting.end, room: event.room || meeting.room, modality: event.modality || meeting.modality }] : [];
   }));
+  planOccurrences = planOccurrences.filter((event) => !isRegisteredClass(cloneClass(event.classId)));
+  const storedBaseline = storageJson(accountStorageKey("pendingBaselineClasses"), null);
+  pendingBaselineClasses = (Array.isArray(storedBaseline) ? storedBaseline : pendingPlanClasses()).map((item) => classCatalog.find((candidate) => classIdentity(candidate) === classIdentity(item)) || item).filter((item) => !isRegisteredClass(item));
   $("#discordWebhook").value = discordWebhook;
   $("#discordUserId").value = discordUserId;
   $("#advancedSearchInput").value = advancedSearchQuery;
@@ -390,7 +463,7 @@ function applySessionState(result) {
   $(".signin-state").classList.toggle("connected", connected);
   setText("#archerHubConnection", connected ? "Direct Archers Hub connection" : "Sign-in required");
   $("#connectHubLabel").textContent = connected ? "Archers Hub connected" : "Connect Archers Hub";
-  if (!connected) { activeAccount = null; bootstrappedAccountId = ""; courseSuggestions = []; classCatalog = []; termCatalogs.incoming = []; planOccurrences = []; renderCalendar(); renderClassList(); return; }
+  if (!connected) { activeAccount = null; bootstrappedAccountId = ""; courseSuggestions = []; classCatalog = []; termCatalogs.incoming = []; registeredClasses = []; pendingBaselineClasses = []; planOccurrences = []; setScheduleLoading(false); renderCalendar(); renderClassList(); return; }
   const account = { id: result.account?.id || "dlsu-student", name: result.account?.name || "DLSU Student", profileKey: result.account?.profileKey || "Default" };
   if (activeAccount?.id !== account.id || activeAccount?.profileKey !== account.profileKey) loadAccountData(account);
   rememberAccount(account);
@@ -400,8 +473,10 @@ function applySessionState(result) {
   $("#accountStudentId").textContent = account.id;
   if (bootstrappedAccountId !== account.id) {
     bootstrappedAccountId = account.id;
+    setScheduleLoading(true, "Loading saved classes from Archers Hub…");
     sendNative("curriculum-sync");
     scheduleCourseSearch(searchQuery);
+    setTimeout(() => syncEnlistmentStatus(), 120);
   }
 }
 
@@ -418,8 +493,11 @@ function offeringKey(item) {
 }
 
 function addClassToPlan(classItem) {
-  if (planOccurrences.some((event) => cloneClass(event.classId)?.code === classItem.code)) return false;
-  classMeetings(classItem).forEach((meeting, index) => planOccurrences.push({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality }));
+  if (isRegisteredClass(classItem)) return false;
+  if (planOccurrences.some((event) => classIdentity(cloneClass(event.classId)) === classIdentity(classItem) || cloneClass(event.classId)?.code === classItem.code)) return false;
+  const meetings = classMeetings(classItem);
+  if (!meetings.length) return false;
+  meetings.forEach((meeting, index) => planOccurrences.push({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality }));
   queueMicrotask(saveAccountData);
   return true;
 }
@@ -442,7 +520,8 @@ function escapeHtml(value) {
 
 function renderCalendar() {
   const grid = $("#calendarGrid");
-  const conflicts = conflictsFor(planOccurrences);
+  const eventsForCalendar = calendarOccurrences();
+  const conflicts = conflictsFor(eventsForCalendar);
   const timeLabels = [];
   for (let hour = 7; hour <= 20; hour += 1) timeLabels.push(`<span class="time-label" style="top:${(hour - 7) * SLOT_HEIGHT}px">${formatTime(`${String(hour).padStart(2, "0")}:00`)}</span>`);
 
@@ -450,16 +529,16 @@ function renderCalendar() {
   DAY_NAMES.forEach((day, index) => { html += `<div class="day-head"><span>${DAY_LABELS[index]}</span></div>`; });
   html += `<div class="time-column">${timeLabels.join("")}</div>`;
   DAY_NAMES.forEach((day) => {
-    const events = planOccurrences.filter((item) => item.day === day);
+    const events = eventsForCalendar.filter((item) => item.day === day);
     html += `<div class="day-column" data-day="${day}">`;
     events.forEach((event) => {
-      const classItem = cloneClass(event.classId);
+       const classItem = cloneClass(event.classId) || registeredClasses.find((item) => item.id === event.classId);
       if (!classItem) return;
       const top = ((minutesFromTime(event.start) - CALENDAR_START) / 60) * SLOT_HEIGHT;
       const height = Math.max(41, (durationFor({ start: event.start, end: event.end }) / 60) * SLOT_HEIGHT - 4);
       const modality = event.modality || meetingModality({ room: event.room }, classItem);
       const modalityClass = modality.toLowerCase() === "online" ? "online" : "onsite";
-      html += `<div class="day-event ${modalityClass} ${conflicts.has(event.id) ? "conflict" : ""}" draggable="true" data-event-id="${event.id}" style="top:${top}px;height:${height}px" title="Drag back to Course Finder to remove ${escapeHtml(classItem.code)}"><div class="day-event-heading"><strong class="day-event-title">${escapeHtml(classItem.code)}</strong><span>${escapeHtml(classItem.section || "TBA")}</span></div><span class="day-event-prof">${escapeHtml(exactProfessorName(classItem.professor))}</span><span class="day-event-time">${formatTime(event.start)}–${formatTime(event.end)}</span><span class="day-event-tag">${escapeHtml(modality)}</span></div>`;
+       html += `<div class="day-event ${modalityClass} ${event.registered ? "registered" : "pending"} ${conflicts.has(event.id) ? "conflict" : ""}" draggable="${event.registered ? "false" : "true"}" data-event-id="${event.id}" style="top:${top}px;height:${height}px" title="${event.registered ? "Already registered" : `Drag back to Course Finder to remove ${escapeHtml(classItem.code)}`} "><div class="day-event-heading"><strong class="day-event-title">${escapeHtml(classItem.code)}</strong><span>${escapeHtml(classItem.section || "TBA")}</span></div><span class="day-event-prof">${escapeHtml(exactProfessorName(classItem.professor))}</span><span class="day-event-time">${formatTime(event.start)}–${formatTime(event.end)}</span><span class="day-event-tag">${escapeHtml(modality)} · ${event.registered ? "Registered" : "To enlist"}</span></div>`;
     });
     html += `</div>`;
   });
@@ -469,9 +548,10 @@ function renderCalendar() {
     column.addEventListener("dragleave", () => column.classList.remove("drop-target"));
     column.addEventListener("drop", (event) => handleDrop(event, column));
   });
-  $$(".day-event").forEach((eventEl) => {
+  $$(".day-event.pending").forEach((eventEl) => {
     eventEl.addEventListener("dragstart", (event) => { draggedPayload = { kind: "event", id: eventEl.dataset.eventId }; event.dataTransfer.setData("text/plain", JSON.stringify(draggedPayload)); });
   });
+  renderPlannerBuckets();
   updateMetrics(conflicts);
 }
 
@@ -485,7 +565,9 @@ function handleDrop(event, column) {
   if (payload.kind === "class") {
     const classItem = cloneClass(payload.id);
     if (!classItem) return;
-    if (!addClassToPlan(classItem)) {
+    if (isRegisteredClass(classItem)) {
+      showToast(`${classItem.code} ${classItem.section || ""} is already registered and cannot be added again.`, "error");
+    } else if (!addClassToPlan(classItem)) {
       showToast(`${classItem.code} is already on your plan. Remove the section before choosing another.`, "error");
     } else {
       showToast(`${classItem.code} added on all ${classMeetings(classItem).length} required meeting${classMeetings(classItem).length === 1 ? "" : "s"}.`, "success");
@@ -517,12 +599,13 @@ function handleClassListDrop(event) {
   showToast(`${classItem.code} removed from your schedule.`, "success");
 }
 
-function updateMetrics(conflicts = conflictsFor(planOccurrences)) {
-  const uniqueIds = [...new Set(planOccurrences.map((event) => event.classId))];
-  const units = uniqueIds.reduce((sum, id) => sum + (cloneClass(id)?.credits || 0), 0);
+function updateMetrics(conflicts = conflictsFor(calendarOccurrences())) {
+  const events = calendarOccurrences();
+  const uniqueIds = [...new Set(events.map((event) => event.classId))];
+  const units = uniqueIds.reduce((sum, id) => { const item = cloneClass(id) || registeredClasses.find((candidate) => candidate.id === id); return sum + Number(item?.credits || 0); }, 0);
   $("#classCount").textContent = uniqueIds.length;
   $("#unitCount").textContent = units;
-  $("#conflictCount").textContent = countConflicts(planOccurrences);
+  $("#conflictCount").textContent = countConflicts(events);
   const conflictFoot = $("#conflictFoot");
   if (conflictFoot) conflictFoot.textContent = conflicts.size ? "Choose another section to resolve" : "Everything fits cleanly";
   $("#planStatus").textContent = conflicts.size ? "Needs a schedule fix" : "Ready to review";
@@ -535,18 +618,20 @@ function initials(name) {
 
 function renderClassList() {
   const list = $("#classList");
+  list.classList.toggle("is-loading", finderLoading);
   renderSuggestions();
   const filtered = classCatalog.filter((item) => classMatches(item, searchQuery, activeFilter));
   const visible = filtered.slice(0, finderVisibleLimit);
   $("#allCount").textContent = classCatalog.length;
   if (!filtered.length) {
     list.innerHTML = finderLoading
-      ? `<div class="empty-state finder-loading"><strong>Searching Archers Hub…</strong><span>Checking live incoming-term sections and adding curriculum markers.</span></div>`
+      ? `<div class="empty-state finder-loading"><span class="loading-spinner" aria-hidden="true"></span><strong>Searching Archers Hub…</strong><span>Checking live incoming-term sections and adding curriculum markers.</span></div>`
       : `<div class="empty-state"><strong>${searchQuery ? "No live sections" : "Search the incoming term"}</strong><span>${searchQuery ? "No live sections match this course, code, professor, or modality." : "Type a course code or name. ArcherPlan queries the signed-in Archers Hub Course Finder."}</span></div>`;
     return;
   }
   list.innerHTML = visible.map((item) => {
-    const inPlan = planOccurrences.some((event) => event.classId === item.id);
+    const registered = isRegisteredClass(item);
+    const inPlan = !registered && planOccurrences.some((event) => event.classId === item.id);
     const completed = item.curriculumCompleted === true;
     const outsideCurriculum = item.curriculumEligible === false && !completed;
     const modalityClass = item.modality.toLowerCase();
@@ -558,7 +643,8 @@ function renderClassList() {
     const archerStats = findArcherEyeStats(professorQuery) || item.archer || { again: "—", attainable: "—", leniency: "—", workload: "—", reviews: 0 };
     const meetings = classMeetings(item);
     const meetingDetails = meetings.map((meeting) => `<span class="meeting-detail ${meeting.modality.toLowerCase()}"><strong>${escapeHtml(meeting.day)}</strong> ${formatTime(meeting.start)}–${formatTime(meeting.end)} · ${escapeHtml(meeting.modality)}${meeting.room && !/online/i.test(meeting.room) ? ` · ${escapeHtml(meeting.room)}` : ""}</span>`).join("");
-    return `<article class="class-card ${inPlan ? "in-plan" : ""} ${outsideCurriculum ? "non-curriculum" : ""} ${completed ? "completed" : ""}" draggable="true" data-class-id="${item.id}">
+    const planButton = registered ? `<button class="plan-button registered-button" disabled title="This section is already registered in Archers Hub">Already registered</button>` : `<button class="plan-button ${inPlan ? "remove" : ""}" data-plan-id="${item.id}">${inPlan ? "Remove from plan" : "Add to plan"}</button>`;
+    return `<article class="class-card ${inPlan ? "in-plan" : ""} ${registered ? "registered-class" : ""} ${outsideCurriculum ? "non-curriculum" : ""} ${completed ? "completed" : ""}" draggable="${registered ? "false" : "true"}" data-class-id="${item.id}">
       <div class="class-topline"><strong class="course-code">${item.code}</strong><span class="section-badge">${escapeHtml(item.section || "TBA")}</span><span class="modality-badge ${modalityClass}">${item.modality}</span></div>
       <div class="course-name">${item.name}<span class="eligibility-tag ${completed ? "completed" : outsideCurriculum ? "non-curriculum" : ""}" title="${escapeHtml(item.curriculumNote || "")}">${escapeHtml(item.curriculumStatus || "Eligible")}</span></div>
       <div class="course-meta"><span>◷ <strong>${formatTime(item.start)}–${formatTime(item.end)}</strong></span><span>▣ <strong>${item.days.join(" · ")}</strong></span><span class="slots ${slotsClass}">slots <strong>${item.slots || "Full"}</strong></span></div>
@@ -566,7 +652,7 @@ function renderClassList() {
       <div class="card-divider"></div>
       <div class="prof-row"><span class="prof-avatar">${initials(professorQuery)}</span><span class="prof-name" title="${escapeHtml(professorQuery)}">${escapeHtml(professorQuery)}</span><a class="fb-button" href="https://www.facebook.com/groups/152547261488467/search/?q=${encodeURIComponent(professorQuery)}" target="_blank" rel="noopener" aria-label="Search ${escapeHtml(professorQuery)} in DLSU Prof 2 Pick">f</a></div>
       <div class="archer-stats ${archerPending ? "loading" : ""}"><span class="archer-stat"><strong>${archerStats.again}</strong>take again</span><span class="archer-stat"><strong>${archerStats.attainable}</strong>4.0 attainable</span><span class="archer-stat"><strong>${archerStats.leniency || "—"}</strong>leniency</span><span class="archer-stat workload"><strong>${archerStats.workload}</strong>workload</span><span class="archer-stat"><strong>${archerStats.reviews || "—"}</strong>reviews</span></div>
-       <div class="card-actions"><button class="watch-button ${watched ? "watched" : ""}" data-watch-code="${escapeHtml(item.code)}">${watched ? "★ Watching course" : "☆ Watch course"}</button><button class="watch-button class-watch-button ${classWatched ? "watched" : ""}" data-watch-class-id="${escapeHtml(item.id)}">${classWatched ? "★ Watching class" : "☆ Watch this class"}</button><button class="plan-button ${inPlan ? "remove" : ""}" data-plan-id="${item.id}">${inPlan ? "Remove from plan" : "Add to plan"}</button></div>
+       <div class="card-actions"><button class="watch-button ${watched ? "watched" : ""}" data-watch-code="${escapeHtml(item.code)}">${watched ? "★ Watching course" : "☆ Watch course"}</button><button class="watch-button class-watch-button ${classWatched ? "watched" : ""}" data-watch-class-id="${escapeHtml(item.id)}">${classWatched ? "★ Watching class" : "☆ Watch this class"}</button>${planButton}</div>
       <span class="drag-hint">${inPlan ? "✓" : "⋮⋮"}</span>
     </article>`;
   }).join("");
@@ -584,6 +670,10 @@ function renderClassList() {
 function togglePlan(id) {
   const item = cloneClass(id);
   if (!item) return;
+  if (isRegisteredClass(item)) {
+    showToast(`${item.code} ${item.section || ""} is already registered and stays unchanged.`, "error");
+    return;
+  }
   if (planOccurrences.some((event) => event.classId === id)) {
     planOccurrences = planOccurrences.filter((event) => event.classId !== id);
     showToast(`${item.code} ${item.section} removed from your plan.`, "success");
@@ -799,7 +889,7 @@ function renderAdvancedResults() {
   const host = $("#advancedResults");
   if (!host) return;
   renderAdvancedWatchButton();
-  if (advancedSearchLoading) { host.innerHTML = `<div class="empty-state"><strong>Loading incoming-term sections…</strong><span>Refreshing the live Archers Hub Course Finder catalog.</span></div>`; return; }
+  if (advancedSearchLoading) { host.innerHTML = `<div class="empty-state"><span class="loading-spinner" aria-hidden="true"></span><strong>Loading incoming-term sections…</strong><span>Refreshing the live Archers Hub Course Finder catalog.</span></div>`; return; }
   const results = advancedSearchResults();
   const visibleResults = results.slice(0, advancedVisibleLimit);
   // Legacy grouping expression retained for the v0.16 contract: const groups = [...results.reduce
@@ -816,8 +906,13 @@ function renderAdvancedResults() {
       const meetings = classMeetings(item).map((meeting) => `<span class="advanced-meeting ${String(meeting.modality || "").toLowerCase()}"><strong>${escapeHtml(meeting.day)}</strong> ${formatTime(meeting.start)}–${formatTime(meeting.end)} · ${escapeHtml(meeting.modality || item.modality || "TBA")}${meeting.room && meeting.room !== "TBA" ? ` · ${escapeHtml(meeting.room)}` : ""}</span>`).join("");
       const itemOutside = item.curriculumEligible === false && item.curriculumCompleted !== true;
       const itemCompleted = item.curriculumCompleted === true;
+      const registered = isRegisteredClass(item);
       const classWatched = classWatchKeys.has(offeringKey(item));
-      return `<div class="advanced-section-row ${itemOutside ? "non-curriculum" : ""} ${itemCompleted ? "completed" : ""}"><div class="advanced-section-main"><div class="advanced-result-head"><div><strong>${escapeHtml(item.section || "TBA")}</strong><span>${escapeHtml(itemModality(item))}</span></div><span class="slots ${offeringSlots(item) <= 0 ? "low" : ""}">${offeringSlots(item) > 0 ? `${offeringSlots(item)} slots` : "FULL"}</span></div><div class="advanced-meetings">${meetings || "Schedule pending"}</div><div class="advanced-result-meta"><span>Prof. <strong>${escapeHtml(exactProfessorName(item.professor) || "Faculty TBA")}</strong></span><span>ArcherEye <strong>${escapeHtml(stats.again || "—")} · ${escapeHtml(stats.attainable || "—")} · ${escapeHtml(stats.workload || "—")}</strong> <small>${stats.reviews || 0} reviews</small></span></div></div><div class="advanced-section-actions"><button class="secondary-button small-button ${classWatched ? "active" : ""}" data-watch-class-id="${escapeHtml(item.id)}">${classWatched ? "★ Watching class" : "☆ Watch this class"}</button><button class="secondary-button small-button" data-advanced-plan-id="${escapeHtml(item.id)}">${planOccurrences.some((event) => event.classId === item.id) ? "Remove" : "Add to plan"}</button></div></div>`;
+      const inPlan = !registered && planOccurrences.some((event) => event.classId === item.id);
+      const planAction = registered
+        ? `<button class="secondary-button small-button registered-button" disabled title="Already registered in Archers Hub">Already registered</button>`
+        : `<button class="secondary-button small-button" data-advanced-plan-id="${escapeHtml(item.id)}">${inPlan ? "Remove" : "Add to plan"}</button>`;
+      return `<div class="advanced-section-row ${itemOutside ? "non-curriculum" : ""} ${itemCompleted ? "completed" : ""}"><div class="advanced-section-main"><div class="advanced-result-head"><div><strong>${escapeHtml(item.section || "TBA")}</strong><span>${escapeHtml(itemModality(item))}</span></div><span class="slots ${offeringSlots(item) <= 0 ? "low" : ""}">${offeringSlots(item) > 0 ? `${offeringSlots(item)} slots` : "FULL"}</span></div><div class="advanced-meetings">${meetings || "Schedule pending"}</div><div class="advanced-result-meta"><span>Prof. <strong>${escapeHtml(exactProfessorName(item.professor) || "Faculty TBA")}</strong></span><span>ArcherEye <strong>${escapeHtml(stats.again || "—")} · ${escapeHtml(stats.attainable || "—")} · ${escapeHtml(stats.workload || "—")}</strong> <small>${stats.reviews || 0} reviews</small></span></div></div><div class="advanced-section-actions"><button class="secondary-button small-button ${classWatched ? "active" : ""}" data-watch-class-id="${escapeHtml(item.id)}">${classWatched ? "★ Watching class" : "☆ Watch this class"}</button>${planAction}</div></div>`;
   }).join("");
     return `<article class="advanced-course-group ${outside ? "non-curriculum" : ""} ${completed ? "completed" : ""}"><div class="advanced-course-group-head"><div><span class="course-group-badge">${escapeHtml(courseGroupLabel(courseGroupFor(sample)))}</span><h3>${escapeHtml(code)} <small>${escapeHtml(sample.name || "Incoming-term course")}</small></h3></div><div class="advanced-course-summary"><strong>${sections.length}</strong> section${sections.length === 1 ? "" : "s"}<span>${openCount} open</span></div></div><div class="advanced-course-status"><span class="eligibility-tag ${completed ? "completed" : outside ? "non-curriculum" : ""}" title="${escapeHtml(sample.curriculumNote || "")}">${escapeHtml(sample.curriculumStatus || "Eligibility pending")}</span><span>Grouped by course · matching classes below</span></div><div class="advanced-section-list">${sectionMarkup}</div></article>`;
   }).join("") + (results.length > visibleResults.length ? `<div class="finder-load-more"><span>Showing ${visibleResults.length} of ${results.length} matching sections</span><button class="secondary-button small-button" data-load-more-advanced>Load more</button></div>` : "");
@@ -925,22 +1020,24 @@ function showToast(message, kind = "") {
 }
 
 function openPlanModal() {
-  const unique = [...new Set(planOccurrences.map((event) => event.classId))].map(cloneClass);
+  const changes = pendingPlanChanges();
   preparedPlanFingerprint = planFingerprint();
-  $("#modalSummary").innerHTML = unique.length ? unique.map((item) => `<div class="modal-course"><strong>${item.code} · ${item.section}</strong><span>${item.days.join(" · ")} · ${formatTime(item.start)}</span></div>`).join("") : `<div class="empty-state"><strong>Your calendar is empty</strong><span>Search Archers Hub and drag an incoming-term section into the calendar.</span></div>`;
+  $("#modalSummary").innerHTML = changes.length ? changes.map((change) => { const item = change.item; return `<div class="modal-course ${change.type}"><strong>${change.type === "added" ? "+" : "−"} ${escapeHtml(item.code)} · ${escapeHtml(item.section || "TBA")}</strong><span>${escapeHtml(item.days?.join(" · ") || "Schedule pending")} · ${formatTime(item.start)}–${formatTime(item.end)}</span></div>`; }).join("") : `<div class="empty-state"><strong>No changed classes to stage</strong><span>Already registered classes stay unchanged. Add a not-yet-registered incoming-term section first.</span></div>`;
   $("#confirmSubmission").checked = false;
   $("#submitEnlistmentButton").disabled = true;
   $("#planModalBackdrop").classList.remove("hidden");
 }
 
 function prepareSaveAndNext() {
+  const changes = pendingPlanChanges();
   preparedPlanFingerprint = planFingerprint();
   saveAccountData();
-  if (!autoEnlistEnabled) { openPlanModal(); return; }
-  if (!plannedSections().length) { showToast("Add incoming-term sections to the calendar first.", "error"); return; }
-  if (conflictsFor(planOccurrences).size) { showToast("Resolve schedule conflicts before enlistment.", "error"); return; }
-  showToast("Plan prepared. Instant auto-enlist will submit this current schedule with Save & Next when the window opens.", "success");
-  autoEnlistTick();
+  renderPlannerBuckets();
+  openPlanModal();
+  setText("#submissionStatus", changes.length ? `${changes.filter((change) => change.type === "added").length} addition(s) and ${changes.filter((change) => change.type === "removed").length} removal(s) staged. Nothing was sent to Archers Hub.` : "No changed classes were staged. Registered classes remain untouched.");
+  if (!changes.length) showToast("No changed, not-yet-registered classes to stage.", "error");
+  else if (conflictsFor(calendarOccurrences()).size) showToast("Changes staged, but resolve calendar conflicts before Save & Next.", "error");
+  else showToast("Changes staged. Enable Instant auto-enlist when you want the prepared plan sent at the opening window.", "success");
 }
 
 function closePlanModal() { $("#planModalBackdrop").classList.add("hidden"); }
@@ -1049,21 +1146,28 @@ function normalizeEnlistmentClass(item, index) {
   // code/section and a later Course Finder refresh replaces these stable fallbacks.
   const courseCreationId = item.courseCreationId || existing?.courseCreationId || `saved-status-course-${statusKey}`;
   const sectionCreationId = item.sectionCreationId || existing?.sectionCreationId || `saved-status-section-${statusKey}`;
-  const meetings = Array.isArray(item.meetings) && item.meetings.length ? item.meetings : existing?.meetings || [];
+  const statusMeetings = Array.isArray(item.meetings) && item.meetings.length ? item.meetings : [];
+  const existingMeetings = existing?.meetings || [];
+  const statusHasLocation = statusMeetings.some((meeting) => String(meeting.room || "").trim() && !/^tba$/i.test(String(meeting.room || "").trim()));
+  const meetings = existing && existingMeetings.length && !statusHasLocation ? existingMeetings : (statusMeetings.length ? statusMeetings : existingMeetings);
+  const statusProfessor = String(item.professor || "").trim();
+  const professor = existing && (!statusProfessor || /^faculty\s+tba$/i.test(statusProfessor)) ? existing.professor : (statusProfessor || existing?.professor || "Faculty TBA");
+  const room = existing && !statusHasLocation ? (existing.room || existingMeetings[0]?.room || "TBA") : (item.room || existing?.room || meetings[0]?.room || "TBA");
+  const modality = existing && !statusHasLocation ? (existing.modality || item.modality || "F2F") : (item.modality || existing?.modality || "F2F");
   return {
     ...(existing || {}), ...item,
     id: existing?.id || item.id || `saved-${courseCreationId}-${sectionCreationId}-${index}`,
     code: item.code || existing?.code || "Saved course",
     name: item.name || existing?.name || item.code || "Saved course",
     section: item.section || existing?.section || "TBA",
-    professor: item.professor || existing?.professor || "Faculty TBA",
+    professor,
     credits: Number(item.credits || existing?.credits || 3),
     meetings,
     days: meetings.length ? [...new Set(meetings.map((meeting) => meeting.day).filter(Boolean))] : (item.days?.length ? item.days : existing?.days || ["Mon"]),
     start: item.start || existing?.start || meetings[0]?.start || "08:00",
     end: item.end || existing?.end || meetings[0]?.end || "09:30",
-    room: item.room || existing?.room || meetings[0]?.room || "TBA",
-    modality: item.modality || existing?.modality || "F2F",
+    room,
+    modality,
     courseCreationId,
     sectionCreationId
   };
@@ -1071,6 +1175,7 @@ function normalizeEnlistmentClass(item, index) {
 
 function applyEnlistmentStatus(result) {
   enlistmentStatusSyncInFlight = false;
+  setScheduleLoading(false);
   if (!result?.ok || result.complete !== true || !Array.isArray(result.items)) {
     setText("#submissionStatus", result?.message || "Archers Hub did not expose a complete saved-class list.");
     setText("#enlistmentSyncStatus", `Sync unavailable · ${result?.status || "unknown error"}`);
@@ -1090,18 +1195,19 @@ function applyEnlistmentStatus(result) {
     setText("#enlistmentSyncStatus", "No saved classes returned");
     return;
   }
-  const savedPairs = new Set(savedClasses.map((item) => `${item.courseCreationId}|${item.sectionCreationId}`));
   const savedIdentitySet = new Set(savedClasses.map(classIdentity));
   savedEnlistmentKeys = result.authoritative === true ? savedIdentitySet : new Set([...savedEnlistmentKeys, ...savedIdentitySet]);
-  replaceClassCatalog([...savedClasses, ...classCatalog.filter((item) => !savedIdentitySet.has(classIdentity(item)) && !savedPairs.has(`${item.courseCreationId}|${item.sectionCreationId}`))]);
+  replaceClassCatalog([...classCatalog, ...savedClasses]);
   const syncedClasses = savedClasses.map((item) => classCatalog.find((candidate) => classIdentity(candidate) === classIdentity(item))).filter(Boolean);
+  const registeredByIdentity = new Map((result.authoritative === true ? [] : registeredClasses).map((item) => [classIdentity(item), item]));
+  syncedClasses.forEach((item) => registeredByIdentity.set(classIdentity(item), item));
+  registeredClasses = [...registeredByIdentity.values()].filter(Boolean);
+  const registeredIdentitySet = new Set(registeredClasses.map(classIdentity));
+  planOccurrences = dedupePlanOccurrences(planOccurrences.filter((event) => !registeredIdentitySet.has(classIdentity(cloneClass(event.classId)))));
+  pendingBaselineClasses = pendingBaselineClasses.filter((item) => !registeredIdentitySet.has(classIdentity(item)));
   termCatalogs.incoming = classCatalog;
   advancedSearchCourses = [...classCatalog];
   if (result.authoritative !== true) {
-    const plannedPairs = new Set(planOccurrences.map((event) => cloneClass(event.classId)).filter(Boolean).map((item) => `${item.courseCreationId}|${item.sectionCreationId}`));
-    const plannedIdentities = new Set(planOccurrences.map((event) => classIdentity(cloneClass(event.classId))).filter(Boolean));
-    const additions = syncedClasses.filter((item) => !plannedPairs.has(`${item.courseCreationId}|${item.sectionCreationId}`) && !plannedIdentities.has(classIdentity(item)));
-    planOccurrences = dedupePlanOccurrences([...planOccurrences, ...additions.flatMap((classItem) => classMeetings(classItem).map((meeting, index) => ({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality })) )]);
     saveAccountData();
     renderCalendar();
     renderClassList();
@@ -1110,9 +1216,8 @@ function applyEnlistmentStatus(result) {
     showToast("Archers Hub returned a partial saved-class list; the planner was preserved.", "success");
     return;
   }
-  planOccurrences = dedupePlanOccurrences(syncedClasses.flatMap((classItem) => classMeetings(classItem).map((meeting, index) => ({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality }))));
   enlistmentStatusSynced = true;
-  autoEnlistCompletedFingerprint = planFingerprint();
+  autoEnlistCompletedFingerprint = "";
   saveAccountData();
   renderCalendar();
   renderClassList();
@@ -1125,9 +1230,11 @@ function syncEnlistmentStatus({ retry = false } = {}) {
   if (enlistmentStatusSyncInFlight) return;
   if (!retry) { clearTimeout(enlistmentSyncRetryTimer); enlistmentSyncRetryTimer = null; enlistmentSyncRetryCount = 0; }
   enlistmentStatusSyncInFlight = true;
+  setScheduleLoading(true, retry ? "Retrying saved-class sync…" : "Syncing saved classes from Archers Hub…");
   setText("#enlistmentSyncStatus", retry ? `Retrying saved-class sync (${enlistmentSyncRetryCount}/2)…` : "Syncing saved classes…");
   if (!sendNative("enlistment-sync")) {
     enlistmentStatusSyncInFlight = false;
+    setScheduleLoading(false);
     setText("#enlistmentSyncStatus", "Desktop sync required");
   }
 }
@@ -1193,7 +1300,6 @@ if (window.chrome?.webview) {
       const saveSummary = `${savedCount}/${totalCount} classes saved through Archers Hub Save & Next.`;
       if (result.ok && ["saved", "save-request-sent"].includes(result.status)) {
         autoEnlistCompletedFingerprint = planFingerprint();
-        plannedSections().map(classIdentity).filter(Boolean).forEach((key) => savedEnlistmentKeys.add(key));
         saveAccountData();
         syncEnlistmentStatus();
       }
@@ -1210,6 +1316,7 @@ if (window.chrome?.webview) {
     if (message.type === "enlistment-status") applyEnlistmentStatus(message.data || {});
     if (message.type === "native-error") {
       enlistmentStatusSyncInFlight = false;
+      setScheduleLoading(false);
       setText("#enlistmentSyncStatus", `Sync unavailable · ${message.message || "desktop connector error"}`);
       setText("#submissionStatus", message.message || "Desktop connector error.");
       if (enlistmentSyncRetryCount < 2) {
@@ -1223,7 +1330,7 @@ if (window.chrome?.webview) {
 }
 
 function plannedSections() {
-  return [...new Set(planOccurrences.map((event) => event.classId))].map(cloneClass).filter(Boolean).map((item) => ({
+  return pendingPlanClasses().map((item) => ({
     id: item.id, code: item.code, name: item.name, section: item.section,
     courseCreationId: item.courseCreationId, sectionCreationId: item.sectionCreationId, batchCreationId: item.batchCreationId
   }));
@@ -1249,21 +1356,25 @@ function updateAutoEnlistUi(status = "", message = "") {
 function setAutoEnlistEnabled(enabled) {
   autoEnlistEnabled = Boolean(enabled);
   if (!autoEnlistEnabled) autoEnlistInFlight = false;
+  if (autoEnlistEnabled) preparedPlanFingerprint = planFingerprint();
   saveAccountData();
   updateAutoEnlistUi();
-  showToast(autoEnlistEnabled ? "Instant auto-enlist armed for this account and incoming plan." : "Instant auto-enlist turned off.", "success");
+  renderPlanChanges();
+  showToast(autoEnlistEnabled ? `Instant auto-enlist armed with ${pendingSectionsCount()} not-yet-registered class${pendingSectionsCount() === 1 ? "" : "es"}.` : "Instant auto-enlist turned off.", "success");
 }
+
+function pendingSectionsCount() { return pendingPlanClasses().length; }
 
 async function submitEnlistment(automatic = false) {
   const plan = plannedSections();
   if (!plan.length) { showToast("Add incoming-term sections to the calendar first.", "error"); return; }
   if (plan.some((item) => ((!item.courseCreationId && !item.code) || (!item.sectionCreationId && !item.section)))) { showToast("Refresh Course Finder so every class has a course and section.", "error"); return; }
-  if (conflictsFor(planOccurrences).size) { showToast("Resolve schedule conflicts before enlistment.", "error"); return; }
+  if (conflictsFor(calendarOccurrences()).size) { showToast("Resolve schedule conflicts before enlistment.", "error"); return; }
   autoEnlistInFlight = automatic;
   updateAutoEnlistUi();
   $("#submissionStatus").textContent = automatic ? `Enrollment window detected. Saving 0/${plan.length} classes through Archers Hub Save & Next…` : `Saving 0/${plan.length} classes through the Archers Hub enlistment flow…`;
   $("#submitEnlistmentButton").disabled = true;
-  if (!sendNative("enlistment-submit", { plan, automatic, finalize: false, reconcile: enlistmentStatusSynced, savedKeys: [...savedEnlistmentKeys] })) {
+  if (!sendNative("enlistment-submit", { plan, automatic, finalize: false, reconcile: false, savedKeys: [...savedEnlistmentKeys] })) {
     autoEnlistInFlight = false;
     updateAutoEnlistUi();
     $("#submissionStatus").textContent = "Launch the Windows desktop build to submit through Archers Hub.";
@@ -1274,6 +1385,7 @@ async function autoEnlistTick() {
   if (!autoEnlistEnabled || autoEnlistInFlight || !activeAccount) return;
   const fingerprint = planFingerprint();
   if (!fingerprint || fingerprint === autoEnlistCompletedFingerprint) { updateAutoEnlistUi(); return; }
+  if (preparedPlanFingerprint !== fingerprint) preparedPlanFingerprint = fingerprint;
   if (Date.now() - autoEnlistLastCheck < 2500) return;
   autoEnlistLastCheck = Date.now();
   const start = parsePhilippineDate(storageGet(accountStorageKey("windowStart"), $("#windowStart")?.value));
