@@ -1069,8 +1069,8 @@ function applyEnlistmentStatus(result) {
   enlistmentStatusSyncInFlight = false;
   if (!result?.ok || result.complete !== true || !Array.isArray(result.items)) {
     setText("#submissionStatus", result?.message || "Archers Hub did not expose a complete saved-class list.");
-    setText("#enlistmentSyncStatus", "Sync unavailable");
-    if (["request-timeout", "request-failed", "connection-unavailable", "initializing"].includes(result?.status) && enlistmentSyncRetryCount < 2) {
+    setText("#enlistmentSyncStatus", `Sync unavailable · ${result?.status || "unknown error"}`);
+    if (["request-timeout", "request-failed", "script-failed", "status-not-readable", "connection-unavailable", "initializing"].includes(result?.status) && enlistmentSyncRetryCount < 2) {
       enlistmentSyncRetryCount += 1;
       clearTimeout(enlistmentSyncRetryTimer);
       enlistmentSyncRetryTimer = setTimeout(() => { enlistmentSyncRetryTimer = null; syncEnlistmentStatus({ retry: true }); }, 1500 * enlistmentSyncRetryCount);
@@ -1206,7 +1206,8 @@ if (window.chrome?.webview) {
     if (message.type === "enlistment-status") applyEnlistmentStatus(message.data || {});
     if (message.type === "native-error") {
       enlistmentStatusSyncInFlight = false;
-      setText("#enlistmentSyncStatus", "Sync unavailable");
+      setText("#enlistmentSyncStatus", `Sync unavailable · ${message.message || "desktop connector error"}`);
+      setText("#submissionStatus", message.message || "Desktop connector error.");
       if (enlistmentSyncRetryCount < 2) {
         enlistmentSyncRetryCount += 1;
         clearTimeout(enlistmentSyncRetryTimer);

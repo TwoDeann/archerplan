@@ -12,12 +12,12 @@ const step2DelayMs = Number(process.env.CLONE_STEP2_DELAY_MS ?? 0);
 assert(Number.isFinite(step2DelayMs) && step2DelayMs >= 0, 'CLONE_STEP2_DELAY_MS must be a non-negative number');
 
 const connectorSource = await readFile(new URL('../ArcherPlan.Desktop/PortalConnector.cs', import.meta.url), 'utf8');
-const submitStart = connectorSource.indexOf('public async Task<JsonElement> SubmitPlanAsync');
+const submitStart = connectorSource.indexOf('public Task<JsonElement> SubmitPlanAsync');
 const rawStart = connectorSource.indexOf('const string template = """', submitStart);
 const scriptStart = rawStart + 'const string template = """'.length;
 const scriptEnd = connectorSource.indexOf('"""', scriptStart);
 assert(submitStart >= 0 && rawStart > submitStart && scriptEnd > scriptStart, 'production Save & Next script was not found');
-const syncStart = connectorSource.indexOf('public async Task<JsonElement> SyncEnlistmentStatusAsync');
+const syncStart = connectorSource.indexOf('public Task<JsonElement> SyncEnlistmentStatusAsync');
 const syncRawStart = connectorSource.indexOf('const string template = """', syncStart);
 const syncScriptStart = syncRawStart + 'const string template = """'.length;
 const syncScriptEnd = connectorSource.indexOf('"""', syncScriptStart);

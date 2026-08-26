@@ -1,13 +1,13 @@
 {
   "name": "archerplan",
-  "version": "0.19.16",
+  "version": "0.19.17",
   "private": true,
   "type": "module",
   "description": "Local-first DLSU enlistment planning companion with conflict-aware weekly scheduling.",
   "scripts": {
     "start": "node server.mjs",
     "check": "node --check src/app.mjs && npm test",
-    "test": "node tests/test_domain.mjs && node tests/test_v04_contract.mjs && node tests/test_v05_contract.mjs && node tests/test_v06_contract.mjs && node tests/test_v07_contract.mjs && node tests/test_v08_contract.mjs && node tests/test_v09_contract.mjs && node tests/test_v10_contract.mjs && node tests/test_v11_contract.mjs && node tests/test_v12_contract.mjs && node tests/test_v13_contract.mjs && node tests/test_v14_contract.mjs && node tests/test_v15_contract.mjs && node tests/test_v16_contract.mjs && node tests/test_v17_contract.mjs && node tests/test_v18_contract.mjs && node tests/test_v19_contract.mjs && node tests/test_v20_contract.mjs && node tests/test_v21_contract.mjs && node tests/test_v22_contract.mjs && node tests/test_v23_contract.mjs && node tests/test_v24_contract.mjs && node tests/test_v25_contract.mjs && node tests/test_v26_contract.mjs && node tests/test_v27_contract.mjs && node tests/test_v28_contract.mjs",
+    "test": "node tests/test_domain.mjs && node tests/test_v04_contract.mjs && node tests/test_v05_contract.mjs && node tests/test_v06_contract.mjs && node tests/test_v07_contract.mjs && node tests/test_v08_contract.mjs && node tests/test_v09_contract.mjs && node tests/test_v10_contract.mjs && node tests/test_v11_contract.mjs && node tests/test_v12_contract.mjs && node tests/test_v13_contract.mjs && node tests/test_v14_contract.mjs && node tests/test_v15_contract.mjs && node tests/test_v16_contract.mjs && node tests/test_v17_contract.mjs && node tests/test_v18_contract.mjs && node tests/test_v19_contract.mjs && node tests/test_v20_contract.mjs && node tests/test_v21_contract.mjs && node tests/test_v22_contract.mjs && node tests/test_v23_contract.mjs && node tests/test_v24_contract.mjs && node tests/test_v25_contract.mjs && node tests/test_v26_contract.mjs && node tests/test_v27_contract.mjs && node tests/test_v28_contract.mjs && node tests/test_v29_contract.mjs",
     "clone-test": "node tests/clone_enlistment_test.mjs",
     "package": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\packaging\\Package.ps1"
   }

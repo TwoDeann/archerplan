@@ -3,7 +3,9 @@ import { readFile } from "node:fs/promises";
 
 const connector = await readFile(new URL("../ArcherPlan.Desktop/PortalConnector.cs", import.meta.url), "utf8");
 const app = await readFile(new URL("../src/app.mjs", import.meta.url), "utf8");
-const submitter = connector.slice(connector.indexOf("public async Task<JsonElement> SubmitPlanAsync"), connector.indexOf("private async Task EnsureSessionReadyAsync"));
+const submitterStart = connector.indexOf("public Task<JsonElement> SubmitPlanAsync");
+const submitter = connector.slice(submitterStart, connector.indexOf("private async Task EnsureSessionReadyAsync"));
+assert.ok(submitterStart >= 0, "Save & Next operation was not found");
 
 assert.match(submitter, /courseHiddenSelector/);
 assert.match(submitter, /input\[id\^=\"hdnCourseCreationId\" i\]/);

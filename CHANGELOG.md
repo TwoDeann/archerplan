@@ -1,10 +1,9 @@
-## 0.19.16 — complete Step 3 saved-class sync
-- Adds bounded parallel approval/report reads and a longer Step 3 render window so slow Hub responses fall back cleanly instead of blocking the connector.
-- Retries transient saved-status sync failures and merges approval, report, and rendered Step 3 rows before identity deduplication.
-- Makes Prepare Save & Next capture the current plan; with Instant auto-enlist enabled, the current schedule is submitted through Save & Next when the window opens.
-- Carries normalized saved course/section identities into Save & Next reconciliation so partial sync data does not uncheck existing Archers Hub selections.
-- Fixes lower-case portal section value matching and expands clone coverage for PE-like additions and removals.
-- Waits for Step 3 rows to finish rendering and excludes Step 2 rows from status extraction, so all registered classes are synchronized.
+## 0.19.17 — recover saved-class sync
+- Serializes Course Finder, enlistment-window polling, Save & Next, and saved-status operations that share the embedded Archers Hub WebView2 session.
+- Makes Step 3 detection tolerant of lower-case, wrapped, and dynamically rendered portal markup while excluding Step 2 rows without relying on case-insensitive CSS selectors.
+- Waits for the complete Step 3 row set, deduplicates by course and section, and returns diagnostics for the active panel and source counts.
+- Extends transient request handling and surfaces the actual sync failure status instead of only showing “Sync unavailable”.
+- Keeps the existing no-final-submit guard and preserves the six-class clone regression coverage.
 
 # Changelog
 

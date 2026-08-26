@@ -9,7 +9,9 @@ const [html, app, form, portal, docs] = await Promise.all([
   readFile(new URL("ArcherPlan.Desktop/PortalConnector.cs", root), "utf8"),
   readFile(new URL("docs/ENLISTMENT_REVERSE_ENGINEERING.md", root), "utf8")
 ]);
-const submitter = portal.slice(portal.indexOf("public async Task<JsonElement> SubmitPlanAsync"), portal.indexOf("private async Task EnsureSessionReadyAsync"));
+const submitterStart = portal.indexOf("public Task<JsonElement> SubmitPlanAsync");
+const submitter = portal.slice(submitterStart, portal.indexOf("private async Task EnsureSessionReadyAsync"));
+assert.ok(submitterStart >= 0, "Save & Next operation was not found");
 
 assert.match(html, /id="syncEnlistmentButton"/);
 assert.match(html, /Final Submit is never clicked/);
