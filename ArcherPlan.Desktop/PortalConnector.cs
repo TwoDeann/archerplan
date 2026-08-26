@@ -146,7 +146,7 @@ internal sealed class PortalConnector : IDisposable
             let approval=null;try{if(Object.values(approvalFields).some(Boolean))approval=await post('/Enlistment_V2/GetEnlistmentApprovalStatus/',approvalFields)}catch(error){approval={requestError:String(error?.message||error)}}
             const step3TabSelector='a[href="#STEP3" i],[role="tab"][href="#STEP3" i],[role="tab"][aria-controls="STEP3" i],[data-target="#STEP3" i],[data-bs-target="#STEP3" i]';
             const step3PanelSelector='[id="STEP3" i],[id*="STEP3" i],[data-step="3" i],[data-step-number="3" i],[data-step-panel="3" i]';
-            const step3Tab=document.querySelector(step3TabSelector);const step3Panel=()=>document.querySelector(step3PanelSelector);
+            const step3Tab=document.querySelector(step3TabSelector);const step3Panel=()=>[...document.querySelectorAll(step3PanelSelector)].find(node=>node!==step3Tab&&!node.matches('a,button,[role="tab"]'))||null;
             const step3IsActive=()=>!!(step3Tab&&(step3Tab.classList.contains('active')||step3Tab.getAttribute('aria-selected')==='true'||step3Tab.parentElement?.classList.contains('active')));
             if(step3Tab&&!step3IsActive()){step3Tab.click();await new Promise(resolve=>setTimeout(resolve,250));}
             const rawItems=[];let collectionSeen=false;const visit=(node,key='')=>{if(Array.isArray(node)){if(/course|section|selection|enlist|data|result|list|item|row|report/i.test(key))collectionSeen=true;node.forEach(child=>visit(child,key));return;}if(!node||typeof node!=='object')return;const candidate=normalize(node);if(candidate)rawItems.push(candidate);Object.entries(node).forEach(([childKey,child])=>visit(child,childKey));};visit(approval,'approval');
