@@ -72,7 +72,7 @@ const clonePage = (reconcile) => `<!doctype html>
       </tbody></table>
       <button id="btnEnlistment" type="button">Save &amp; Next</button>
     </section>
-    <section id="STEP3">Review</section>
+    <section id="STEP3"><h2>Review</h2><table><tbody><tr data-course-creation-id="course-ccapdev" data-section-creation-id="section-s01" data-course-code="CCAPDEV" data-section="S01"><td>CCAPDEV</td><td>S01</td><td>Saved &amp; Nexted</td></tr></tbody></table></section>
     <pre id="syncResult"></pre>
     <pre id="cloneResult"></pre>
   </main>
@@ -229,6 +229,7 @@ try {
     assert.match(chromeRun.stdout, /"status": "saved"/);
     assert.match(chromeRun.stdout, /"step2Active": true/);
     assert.match(chromeRun.stdout, /"status":"synced"/);
+    assert.match(chromeRun.stdout, /course-ccapdev-section-s01/);
   }
   assert.deepEqual(state.submissions[0].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
   assert.deepEqual(state.submissions[1], expectedSelections);
