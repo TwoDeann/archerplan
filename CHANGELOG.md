@@ -1,11 +1,17 @@
 # Changelog
 
+## 0.19.9 — Step 3 saved-status reconciliation
+
+- Reads the Step 3/review tab after Save & Next and combines its saved-class rows with the portal status response.
+- Keeps the planner unchanged when the portal returns an empty, partial, or unavailable status result.
+
 ## 0.19.8 — resilient Step 2 detection and non-destructive saved-status sync
 
 - Waits up to 30 seconds for asynchronously rendered Step 2 course rows and recognizes case-variant/data-attribute row markup.
 - Keeps already checked portal rows when the planner has not completed an authoritative saved-status sync.
 - Treats empty or partial saved-status responses as non-destructive; the planner is left intact and the UI reports the sync state.
 - Adds a read-only status/configuration fallback through the portal's own endpoints and publishes the single-file Windows release as `ArcherPlan-0.19.8-win-x64.exe`.
+- Reads the Step 3/review tab as an additional saved-class source without clicking any write or final-confirmation control.
 
 ## 0.19.7 — countdown-gated Save & Next automation and durable search state
 
