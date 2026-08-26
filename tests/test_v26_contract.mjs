@@ -23,6 +23,8 @@ assert.match(portal, /step3TabSelector/);
 assert.match(portal, /reviewItems/);
 assert.match(docs, /Step 3\/review tab/);
 assert.match(app, /reconcile: enlistmentStatusSynced/);
+assert.match(app, /step2-unavailable.*enlistment-control-unavailable.*save-timeout/s);
+assert.match(app, /Read the review step before/);
 assert.match(form, /action == "enlistment-sync"/);
 assert.match(form, /SubmitPlanAsync\(plan, reconcile\)/);
 assert.match(form, /final-submit-blocked/);

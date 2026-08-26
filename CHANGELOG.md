@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.10 — Step 1 to Step 2 advancement and dynamic Step 3 review sync
+
+- Advances through the enrollment flow's non-final Step 1/Next transition when Step 2 rows are not immediately rendered.
+- Re-queries the Step 3/review panel after tab activation and waits briefly for dynamically rendered saved classes.
+- Keeps saved-status sync read-only and preserves the never-click-Final-Submit invariant.
+
 ## 0.19.9 — Step 3 saved-status reconciliation
 
 - Reads the Step 3/review tab after Save & Next and combines its saved-class rows with the portal status response.

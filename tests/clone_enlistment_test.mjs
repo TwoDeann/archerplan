@@ -49,7 +49,7 @@ const json = (res, statusCode, payload) => {
   res.end(body);
 };
 
-const clonePage = (reconcile) => `<!doctype html>
+const clonePage = (mode) => `<!doctype html>
 <html><head><meta charset="utf-8"><title>Local Archers Hub Clone</title></head>
 <body>
   <nav>
@@ -58,6 +58,7 @@ const clonePage = (reconcile) => `<!doctype html>
     <a id="step3" role="tab" href="#STEP3" aria-selected="false">Step 3</a>
   </nav>
 <main>
+    ${mode === 'step1' ? '<button id="step1-next" type="button">Next</button>' : ''}
     <input id="hdnAcademicSessionId" type="hidden" value="155"><input id="hdnEnrollmentSemesterId" type="hidden" value="1"><input id="hdnStudyLevelId" type="hidden" value="1"><input id="hdnCampusNo" type="hidden" value="7">
     <section id="STEP2">
       <table><tbody>
@@ -79,8 +80,19 @@ const clonePage = (reconcile) => `<!doctype html>
   <script>
     const step2 = document.querySelector('#step2');
     const step3 = document.querySelector('#step3');
+    const gatedStep1 = ${mode === 'step1'};
+    const step2Body = document.querySelector('#STEP2 tbody');
+    const deferredStep2Rows = step2Body?.innerHTML || '';
+    if (gatedStep1 && step2Body) step2Body.innerHTML = '';
     step2.addEventListener('click', event => {
       event.preventDefault();
+      if (gatedStep1 && !document.querySelector('#step1-next')?.dataset.completed) return;
+      step2.classList.add('active');
+      step2.setAttribute('aria-selected', 'true');
+    });
+    document.querySelector('#step1-next')?.addEventListener('click', () => {
+      document.querySelector('#step1-next').dataset.completed = 'true';
+      if (step2Body) step2Body.innerHTML = deferredStep2Rows;
       step2.classList.add('active');
       step2.setAttribute('aria-selected', 'true');
     });
@@ -110,7 +122,7 @@ const clonePage = (reconcile) => `<!doctype html>
     }
   </script>
   <script>Promise.resolve(${productionSyncScript.replaceAll('</script', '<\\/script')}).then(value => { document.querySelector('#syncResult').textContent = JSON.stringify(value); });</script>
-  <script>${productionSubmitScript(reconcile).replaceAll('</script', '<\\/script')}</script>
+  <script>${productionSubmitScript(mode === 'reconcile').replaceAll('</script', '<\\/script')}</script>
 </body></html>`;
 
 const server = createServer(async (req, res) => {
@@ -136,7 +148,7 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === '/Enlistment_V2/Index/2' && isReady) {
     state.portalOpened = true;
-    const body = clonePage(url.searchParams.get('mode') === 'reconcile');
+    const body = clonePage(url.searchParams.get('mode') || 'preserve');
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': Buffer.byteLength(body) });
     res.end(body);
     return;
@@ -224,7 +236,8 @@ try {
   const chrome = findChrome();
   const preservedRun = await runChrome(chrome, `${base}/Enlistment_V2/Index/2?mode=preserve`, profileDir);
   const reconciledRun = await runChrome(chrome, `${base}/Enlistment_V2/Index/2?mode=reconcile`, profileDir);
-  for (const chromeRun of [preservedRun, reconciledRun]) {
+  const step1GatedRun = await runChrome(chrome, `${base}/Enlistment_V2/Index/2?mode=step1`, profileDir);
+  for (const chromeRun of [preservedRun, reconciledRun, step1GatedRun]) {
     assert.equal(chromeRun.code, 0, `Chrome exited with ${chromeRun.code}: ${chromeRun.stderr}`);
     assert.match(chromeRun.stdout, /"status": "saved"/);
     assert.match(chromeRun.stdout, /"step2Active": true/);
@@ -233,13 +246,15 @@ try {
   }
   assert.deepEqual(state.submissions[0].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
   assert.deepEqual(state.submissions[1], expectedSelections);
+  assert.deepEqual(state.submissions[2].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
   assert.equal(state.paths.filter(path => path.includes('FinalSubmit') || path.includes('ConfirmEnlistment')).length, 0);
   console.log('STEP2_ACTIVE=true');
   console.log(`SAVE_NEXT_POSTED=${state.submissions[0].length}`);
   console.log('EXISTING_SELECTION_PRESERVED=true');
   console.log(`RECONCILED_POSTED=${state.submissions[1].length}`);
+  console.log('STEP1_TO_STEP2_ADVANCED=true');
   console.log('REMOVAL_REFLECTED=true');
-  assert.equal(state.statusRequests, 2);
+  assert.equal(state.statusRequests, 3);
   console.log('STATUS_SYNCED=true');
   console.log('FINAL_SUBMIT_REQUESTS=0');
   console.log('CLONE_TEST_PASS');
