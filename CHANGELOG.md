@@ -86,3 +86,9 @@
 - Reconciles against the live row/section pair so adding one class does not uncheck already-saved classes because of stale local identifiers.
 - Reports the specific unmatched course, section, and reason in the app instead of only showing a generic selection error.
 - Refreshes the read-only saved-status view after selection failures or portal rejections while continuing to avoid Final Submit.
+## 0.19.13 — deduplicated saved enlistment reconciliation
+
+- Deduplicates saved status rows by normalized course code and section before they reach the planner.
+- Deduplicates catalog records and persisted meeting occurrences, remapping older class IDs so duplicate rows cannot create self-conflicts.
+- Keeps existing saved classes intact while adding the newly selected class after Save & Next.
+- Adds a regression clone case with duplicate status rows and verifies the class count and no-self-conflict path.

@@ -124,7 +124,7 @@ const clonePage = (mode) => `<!doctype html>
       }
     }
   </script>
-  <script>Promise.resolve(${productionSyncScript.replaceAll('</script', '<\\/script')}).then(value => { document.querySelector('#syncResult').textContent = JSON.stringify(value); });</script>
+  <script>Promise.resolve(${productionSyncScript.replaceAll('</script', '<\\/script')}).then(value => { document.querySelector('#syncResult').textContent = JSON.stringify(value); document.querySelector('#syncResult').dataset.itemCount = String(value.items?.length || 0); });</script>
   <script>${productionSubmitScript(mode.includes('reconcile'), mode.includes('stale-identifiers') ? staleIdentifierPlan : plan).replaceAll('</script', '<\\/script')}</script>
 </body></html>`;
 
@@ -167,7 +167,7 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === '/Enlistment_V2/GetEnlistmentApprovalStatus/' && req.method === 'POST') {
     state.statusRequests += 1;
-    json(res, 200, { CourseSelectionList: [{ COURSE_CREATION_ID: 'course-gematmw', SECTION_CREATION_ID: 'section-y02', COURSE_CODE: 'GEMATMW', COURSE_NAME: 'Mathematics in the Modern World', SECTION_NAME: 'Y02', MAIN_TEACHER: 'PASCUAL, RONALD MAGANDA', CREDITS: 3, MEETINGS: [{ day: 'Tue', start: '11:00', end: '12:30', room: 'G206' }, { day: 'Thu', start: '11:00', end: '12:30', room: 'G206' }] }] });
+    json(res, 200, { CourseSelectionList: [{ COURSE_CREATION_ID: 'course-gematmw', SECTION_CREATION_ID: 'section-y02', COURSE_CODE: 'GEMATMW', COURSE_NAME: 'Mathematics in the Modern World', SECTION_NAME: 'Y02', MAIN_TEACHER: 'PASCUAL, RONALD MAGANDA', CREDITS: 3, MEETINGS: [{ day: 'Tue', start: '11:00', end: '12:30', room: 'G206' }, { day: 'Thu', start: '11:00', end: '12:30', room: 'G206' }] }, { COURSE_CREATION_ID: 'stale-course-gematmw', SECTION_CREATION_ID: 'stale-section-y02', COURSE_CODE: 'GEMATMW', COURSE_NAME: 'Mathematics in the Modern World', SECTION_NAME: 'Y02', MAIN_TEACHER: 'PASCUAL, RONALD MAGANDA', CREDITS: 3, MEETINGS: [{ day: 'Tue', start: '11:00', end: '12:30', room: 'G206' }, { day: 'Thu', start: '11:00', end: '12:30', room: 'G206' }] }] });
     return;
   }
   res.writeHead(404); res.end('not found');
@@ -248,6 +248,7 @@ try {
     assert.match(chromeRun.stdout, /"status":"synced"/);
     assert.match(chromeRun.stdout, /course-ccapdev-section-s01/);
   }
+  assert.match(preservedRun.stdout, /data-item-count="2"/);
   assert.deepEqual(state.submissions[0].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
   assert.deepEqual(state.submissions[1], expectedSelections);
   assert.deepEqual(state.submissions[2].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
@@ -259,6 +260,7 @@ try {
   console.log(`RECONCILED_POSTED=${state.submissions[1].length}`);
   console.log('STEP1_TO_STEP2_ADVANCED=true');
   console.log('STALE_IDENTIFIER_FALLBACK=true');
+  console.log('DUPLICATE_STATUS_ROWS_DEDUPED=true');
   console.log('REMOVAL_REFLECTED=true');
   assert.equal(state.statusRequests, 4);
   console.log('STATUS_SYNCED=true');

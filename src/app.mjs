@@ -208,6 +208,58 @@ function classMeetings(classItem) {
   return [...unique.values()];
 }
 
+function classIdentityToken(value) { return String(value || "").replace(/[^a-z0-9]/gi, "").toUpperCase(); }
+
+function classIdentity(item) {
+  const code = classIdentityToken(item?.code);
+  const sectionText = String(item?.section || "").trim();
+  const section = classIdentityToken(sectionText.match(/\b[A-Z]{1,3}\d{1,3}[A-Z]?\b/i)?.[0] || sectionText);
+  if (code && section) return `code:${code}|section:${section}`;
+  const courseCreationId = String(item?.courseCreationId || "").trim();
+  const sectionCreationId = String(item?.sectionCreationId || "").trim();
+  return courseCreationId || sectionCreationId ? `id:${courseCreationId}|section:${sectionCreationId}` : "";
+}
+
+function dedupePlanOccurrences(events) {
+  const seen = new Set();
+  return events.filter((event) => {
+    const key = [event?.classId, event?.day, event?.start, event?.end, event?.room, event?.modality].join("|");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function mergeUniqueClassCatalog(items) {
+  const merged = new Map();
+  for (const item of items.filter(Boolean)) {
+    const key = classIdentity(item) || `id:${item.id || "unknown"}`;
+    const existing = merged.get(key);
+    if (!existing) {
+      merged.set(key, item);
+      continue;
+    }
+    const meetings = [...classMeetings(existing), ...classMeetings(item)];
+    merged.set(key, {
+      ...existing,
+      ...item,
+      id: existing.id || item.id,
+      meetings: dedupePlanOccurrences(meetings.map((meeting, index) => ({ ...meeting, id: `${key}-${meeting.day}-${index}`, classId: key }))).map(({ id, classId, ...meeting }) => meeting)
+    });
+  }
+  return [...merged.values()];
+}
+
+function replaceClassCatalog(items) {
+  const previous = classCatalog;
+  const next = mergeUniqueClassCatalog(items);
+  const canonicalByIdentity = new Map(next.map((item) => [classIdentity(item), item.id]));
+  const remap = new Map(previous.map((item) => [item.id, canonicalByIdentity.get(classIdentity(item)) || item.id]));
+  planOccurrences = dedupePlanOccurrences(planOccurrences.map((event) => ({ ...event, classId: remap.get(event.classId) || event.classId })));
+  classCatalog = next;
+  return next;
+}
+
 function savedAccounts() {
   const accounts = storageJson("archerplan.accounts", []);
   return Array.isArray(accounts) ? accounts : [];
@@ -292,7 +344,9 @@ function loadAccountData(account) {
   autoEnlistCompletedFingerprint = String(autoSettings.completedFingerprint || "");
   enlistmentStatusSynced = storageGet(accountStorageKey("enlistmentStatusSynced"), "0") === "1";
   const storedPlan = storageJson(accountStorageKey("plan"), { classes: [], occurrences: [] });
-  classCatalog = Array.isArray(storedPlan.classes) ? storedPlan.classes : [];
+  classCatalog = [];
+  const storedClasses = Array.isArray(storedPlan.classes) ? storedPlan.classes : [];
+  replaceClassCatalog(storedClasses);
   courseDirectory = [];
   courseCatalogLoaded = false;
   termCatalogs.incoming = classCatalog;
@@ -302,13 +356,13 @@ function loadAccountData(account) {
     watchlistIds = new Set();
   }
   const storedOccurrences = Array.isArray(storedPlan.occurrences) ? storedPlan.occurrences : [];
-  planOccurrences = storedOccurrences.flatMap((event) => {
+  planOccurrences = dedupePlanOccurrences(storedOccurrences.flatMap((event) => {
     const classId = event?.classId;
     const classItem = classCatalog.find((item) => item.id === classId);
     if (!classItem) return [];
     const meeting = classMeetings(classItem).find((candidate) => candidate.day === event.day && candidate.start === event.start && candidate.end === event.end) || classMeetings(classItem).find((candidate) => candidate.day === event.day);
     return meeting ? [{ id: String(event.id || `${classItem.id}-${meeting.day}`), classId: classItem.id, day: meeting.day, start: event.start || meeting.start, end: event.end || meeting.end, room: event.room || meeting.room, modality: event.modality || meeting.modality }] : [];
-  });
+  }));
   $("#discordWebhook").value = discordWebhook;
   $("#discordUserId").value = discordUserId;
   $("#advancedSearchInput").value = advancedSearchQuery;
@@ -1001,20 +1055,23 @@ function applyEnlistmentStatus(result) {
     setText("#enlistmentSyncStatus", "Sync unavailable");
     return;
   }
-  const savedClasses = result.items.map(normalizeEnlistmentClass).filter(Boolean);
+  const savedClasses = mergeUniqueClassCatalog(result.items.map(normalizeEnlistmentClass).filter(Boolean));
   if (!savedClasses.length) {
     setText("#submissionStatus", "Archers Hub returned no saved classes; the planner was left unchanged.");
     setText("#enlistmentSyncStatus", "No saved classes returned");
     return;
   }
   const savedPairs = new Set(savedClasses.map((item) => `${item.courseCreationId}|${item.sectionCreationId}`));
-  classCatalog = [...savedClasses, ...classCatalog.filter((item) => !savedPairs.has(`${item.courseCreationId}|${item.sectionCreationId}`))];
+  const savedIdentitySet = new Set(savedClasses.map(classIdentity));
+  replaceClassCatalog([...savedClasses, ...classCatalog.filter((item) => !savedIdentitySet.has(classIdentity(item)) && !savedPairs.has(`${item.courseCreationId}|${item.sectionCreationId}`))]);
+  const syncedClasses = savedClasses.map((item) => classCatalog.find((candidate) => classIdentity(candidate) === classIdentity(item))).filter(Boolean);
   termCatalogs.incoming = classCatalog;
   advancedSearchCourses = [...classCatalog];
   if (result.authoritative !== true) {
     const plannedPairs = new Set(planOccurrences.map((event) => cloneClass(event.classId)).filter(Boolean).map((item) => `${item.courseCreationId}|${item.sectionCreationId}`));
-    const additions = savedClasses.filter((item) => !plannedPairs.has(`${item.courseCreationId}|${item.sectionCreationId}`));
-    planOccurrences = [...planOccurrences, ...additions.flatMap((classItem) => classMeetings(classItem).map((meeting, index) => ({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality })) )];
+    const plannedIdentities = new Set(planOccurrences.map((event) => classIdentity(cloneClass(event.classId))).filter(Boolean));
+    const additions = syncedClasses.filter((item) => !plannedPairs.has(`${item.courseCreationId}|${item.sectionCreationId}`) && !plannedIdentities.has(classIdentity(item)));
+    planOccurrences = dedupePlanOccurrences([...planOccurrences, ...additions.flatMap((classItem) => classMeetings(classItem).map((meeting, index) => ({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality })) )]);
     saveAccountData();
     renderCalendar();
     renderClassList();
@@ -1023,7 +1080,7 @@ function applyEnlistmentStatus(result) {
     showToast("Archers Hub returned a partial saved-class list; the planner was preserved.", "success");
     return;
   }
-  planOccurrences = savedClasses.flatMap((classItem) => classMeetings(classItem).map((meeting, index) => ({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality })));
+  planOccurrences = dedupePlanOccurrences(syncedClasses.flatMap((classItem) => classMeetings(classItem).map((meeting, index) => ({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality }))));
   enlistmentStatusSynced = true;
   autoEnlistCompletedFingerprint = planFingerprint();
   saveAccountData();
@@ -1234,7 +1291,8 @@ function mergeCourseFinderOfferings(offerings) {
   });
   const refreshedCodes = new Set(liveClasses.map((item) => String(item.code).toUpperCase()));
   const retainedExisting = classCatalog.filter((saved) => !refreshedCodes.has(String(saved.code || "").toUpperCase()));
-  classCatalog = [...liveClasses, ...retainedExisting];
+  replaceClassCatalog([...liveClasses, ...retainedExisting]);
+  classCatalog = mergeUniqueClassCatalog(classCatalog);
   termCatalogs.incoming = classCatalog;
   advancedSearchCourses = [...classCatalog];
   advancedCatalogLoaded = true;
