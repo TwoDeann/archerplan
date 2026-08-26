@@ -15,20 +15,29 @@ const rawStart = connectorSource.indexOf('const string template = """', submitSt
 const scriptStart = rawStart + 'const string template = """'.length;
 const scriptEnd = connectorSource.indexOf('"""', scriptStart);
 assert(submitStart >= 0 && rawStart > submitStart && scriptEnd > scriptStart, 'production Save & Next script was not found');
+const syncStart = connectorSource.indexOf('public async Task<JsonElement> SyncEnlistmentStatusAsync');
+const syncRawStart = connectorSource.indexOf('const string template = """', syncStart);
+const syncScriptStart = syncRawStart + 'const string template = """'.length;
+const syncScriptEnd = connectorSource.indexOf('"""', syncScriptStart);
+assert(syncStart >= 0 && syncRawStart > syncStart && syncScriptEnd > syncScriptStart, 'production status-sync script was not found');
 
 const plan = [
   { code: 'GEMATMW', courseCreationId: 'course-gematmw', section: 'Y02', sectionCreationId: 'section-y02' },
-  { code: 'CCAPDEV', courseCreationId: 'course-ccapdev', section: 'S01', sectionCreationId: 'section-s01' },
 ];
 const expectedSelections = plan.map(({ courseCreationId, sectionCreationId }) => ({ courseCreationId, sectionCreationId }));
-const productionSubmitScript = connectorSource
+const productionSubmitScript = (reconcile) => connectorSource
   .slice(scriptStart, scriptEnd)
-  .replace('__PLAN__', JSON.stringify(plan));
+  .replace('__PLAN__', JSON.stringify(plan))
+  .replace('__RECONCILE__', reconcile ? 'true' : 'false');
+const productionSyncScript = connectorSource
+  .slice(syncScriptStart, syncScriptEnd)
+  .replace('__ACCOUNT_ID__', JSON.stringify('clone-student'));
 
 const state = {
   readyAt: Date.now() + delayMs,
   portalOpened: false,
-  postedSelections: null,
+  statusRequests: 0,
+  submissions: [],
   paths: [],
 };
 
@@ -38,7 +47,7 @@ const json = (res, statusCode, payload) => {
   res.end(body);
 };
 
-const clonePage = () => `<!doctype html>
+const clonePage = (reconcile) => `<!doctype html>
 <html><head><meta charset="utf-8"><title>Local Archers Hub Clone</title></head>
 <body>
   <nav>
@@ -46,7 +55,8 @@ const clonePage = () => `<!doctype html>
     <a id="step2" role="tab" href="#STEP2" aria-selected="false">Step 2</a>
     <a id="step3" role="tab" href="#STEP3" aria-selected="false">Step 3</a>
   </nav>
-  <main>
+<main>
+    <input id="hdnAcademicSessionId" type="hidden" value="155"><input id="hdnEnrollmentSemesterId" type="hidden" value="1"><input id="hdnStudyLevelId" type="hidden" value="1"><input id="hdnCampusNo" type="hidden" value="7">
     <section id="STEP2">
       <table><tbody>
         <tr data-course-row>
@@ -54,13 +64,14 @@ const clonePage = () => `<!doctype html>
           <td>GEMATMW</td><td><select name="ddlSection"><option value="section-y01">Y01</option><option value="section-y02">Y02</option></select></td>
         </tr>
         <tr data-course-row>
-          <td><input id="hdnCourseCreationId2" type="hidden" value="course-ccapdev"><input id="course2" type="checkbox"></td>
+          <td><input id="hdnCourseCreationId2" type="hidden" value="course-ccapdev"><input id="course2" type="checkbox" checked></td>
           <td>CCAPDEV</td><td><select name="ddlSection"><option value="section-s01">S01</option><option value="section-s02">S02</option></select></td>
         </tr>
       </tbody></table>
       <button id="btnEnlistment" type="button">Save &amp; Next</button>
     </section>
     <section id="STEP3">Review</section>
+    <pre id="syncResult"></pre>
     <pre id="cloneResult"></pre>
   </main>
   <script>
@@ -86,7 +97,8 @@ const clonePage = () => `<!doctype html>
       document.querySelector('#cloneResult').textContent = JSON.stringify({ step2Active: step2.classList.contains('active'), status: 'saved', saved }, null, 2);
     });
   </script>
-  <script>${productionSubmitScript.replaceAll('</script', '<\\/script')}</script>
+  <script>Promise.resolve(${productionSyncScript.replaceAll('</script', '<\\/script')}).then(value => { document.querySelector('#syncResult').textContent = JSON.stringify(value); });</script>
+  <script>${productionSubmitScript(reconcile).replaceAll('</script', '<\\/script')}</script>
 </body></html>`;
 
 const server = createServer(async (req, res) => {
@@ -112,7 +124,7 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === '/Enlistment_V2/Index/2' && isReady) {
     state.portalOpened = true;
-    const body = clonePage();
+    const body = clonePage(url.searchParams.get('mode') === 'reconcile');
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': Buffer.byteLength(body) });
     res.end(body);
     return;
@@ -122,8 +134,13 @@ const server = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
     const payload = JSON.parse(body);
-    state.postedSelections = payload.selections;
-    json(res, 200, { ok: true, status: 'saved', selectedCount: state.postedSelections.length });
+    state.submissions.push(payload.selections);
+    json(res, 200, { ok: true, status: 'saved', selectedCount: payload.selections.length });
+    return;
+  }
+  if (url.pathname === '/Enlistment_V2/GetEnlistmentApprovalStatus/' && req.method === 'POST') {
+    state.statusRequests += 1;
+    json(res, 200, { CourseSelectionList: [{ COURSE_CREATION_ID: 'course-gematmw', SECTION_CREATION_ID: 'section-y02', COURSE_CODE: 'GEMATMW', COURSE_NAME: 'Mathematics in the Modern World', SECTION_NAME: 'Y02', MAIN_TEACHER: 'PASCUAL, RONALD MAGANDA', CREDITS: 3, MEETINGS: [{ day: 'Tue', start: '11:00', end: '12:30', room: 'G206' }, { day: 'Thu', start: '11:00', end: '12:30', room: 'G206' }] }] });
     return;
   }
   res.writeHead(404); res.end('not found');
@@ -192,15 +209,24 @@ try {
 
   profileDir = await mkdtemp(join(tmpdir(), 'archerplan-clone-'));
   const chrome = findChrome();
-  const chromeRun = await runChrome(chrome, `${base}/Enlistment_V2/Index/2`, profileDir);
-  assert.equal(chromeRun.code, 0, `Chrome exited with ${chromeRun.code}: ${chromeRun.stderr}`);
-  assert.match(chromeRun.stdout, /"status": "saved"/);
-  assert.match(chromeRun.stdout, /"step2Active": true/);
-  assert.deepEqual(state.postedSelections, expectedSelections);
+  const preservedRun = await runChrome(chrome, `${base}/Enlistment_V2/Index/2?mode=preserve`, profileDir);
+  const reconciledRun = await runChrome(chrome, `${base}/Enlistment_V2/Index/2?mode=reconcile`, profileDir);
+  for (const chromeRun of [preservedRun, reconciledRun]) {
+    assert.equal(chromeRun.code, 0, `Chrome exited with ${chromeRun.code}: ${chromeRun.stderr}`);
+    assert.match(chromeRun.stdout, /"status": "saved"/);
+    assert.match(chromeRun.stdout, /"step2Active": true/);
+    assert.match(chromeRun.stdout, /"status":"synced"/);
+  }
+  assert.deepEqual(state.submissions[0].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
+  assert.deepEqual(state.submissions[1], expectedSelections);
   assert.equal(state.paths.filter(path => path.includes('FinalSubmit') || path.includes('ConfirmEnlistment')).length, 0);
   console.log('STEP2_ACTIVE=true');
-  console.log(`SAVE_NEXT_POSTED=${state.postedSelections.length}`);
-  console.log('SELECTION_MATCH=true');
+  console.log(`SAVE_NEXT_POSTED=${state.submissions[0].length}`);
+  console.log('EXISTING_SELECTION_PRESERVED=true');
+  console.log(`RECONCILED_POSTED=${state.submissions[1].length}`);
+  console.log('REMOVAL_REFLECTED=true');
+  assert.equal(state.statusRequests, 2);
+  console.log('STATUS_SYNCED=true');
   console.log('FINAL_SUBMIT_REQUESTS=0');
   console.log('CLONE_TEST_PASS');
 } finally {

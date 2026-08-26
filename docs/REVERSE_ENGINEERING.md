@@ -91,4 +91,4 @@ The DLSU client configuration includes an active-window rule, a slot-active flag
 - Watchlist view with type-ahead recommendations such as `gem` → `GEMATMW`, plus Discord webhook alerts for newly observed offerings.
 - Persistent ArcherEye and Archers Hub connection indicators, live bridge endpoints, and manual Philippines-time window controls.
 - Manual enrollment window fallback.
-- “Prepare enlistment” shows exact sections, requires an in-app confirmation checkbox, drives the official portal’s selectors and validations, and invokes its final confirmation path.
+- “Prepare Save & Next” shows exact sections, requires an in-app confirmation checkbox, drives the official portal’s selectors and validations, and stops at the review step. The Final Submit control is never clicked.

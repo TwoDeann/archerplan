@@ -67,6 +67,8 @@ let autoEnlistEnabled = false;
 let autoEnlistInFlight = false;
 let autoEnlistCompletedFingerprint = "";
 let autoEnlistLastCheck = 0;
+let enlistmentStatusSynced = false;
+let enlistmentStatusSyncInFlight = false;
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -248,6 +250,7 @@ function saveAccountData() {
     ["advancedSearchWatches", advancedSearchWatches],
     ["advancedSearchWatchSnapshots", Object.fromEntries(advancedSearchWatchSnapshots)],
     ["autoEnlist", { enabled: autoEnlistEnabled, completedFingerprint: autoEnlistCompletedFingerprint }],
+    ["enlistmentStatusSynced", enlistmentStatusSynced ? "1" : "0"],
     ["flowchartCodes", flowchartCourseCodes],
     ["flowchartModel", flowchartModel],
     ["windowStart", $("#windowStart")?.value || ""],
@@ -282,11 +285,13 @@ function loadAccountData(account) {
   autoSettings = storageJson(accountStorageKey("autoEnlist"), {});
   autoEnlistEnabled = autoSettings.enabled === true;
   autoEnlistCompletedFingerprint = String(autoSettings.completedFingerprint || "");
+  enlistmentStatusSynced = storageGet(accountStorageKey("enlistmentStatusSynced"), "0") === "1";
   const storedPlan = storageJson(accountStorageKey("plan"), { classes: [], occurrences: [] });
   classCatalog = Array.isArray(storedPlan.classes) ? storedPlan.classes : [];
   courseDirectory = [];
   courseCatalogLoaded = false;
   termCatalogs.incoming = classCatalog;
+  setText("#enlistmentSyncStatus", enlistmentStatusSynced ? "Planner from Hub" : "Not synced");
   if (!courseWatchCodes.size && watchlistIds.size) {
     watchlistIds.forEach((id) => { const item = classCatalog.find((course) => course.id === id); if (item?.code) courseWatchCodes.add(item.code.toUpperCase()); });
     watchlistIds = new Set();
@@ -956,6 +961,60 @@ function applyCourseFinderResult(result, courseSelected = false) {
   if (result.term?.name) termLabels.incoming = result.term.name;
 }
 
+function normalizeEnlistmentClass(item, index) {
+  if (!item || !item.courseCreationId || !item.sectionCreationId) return null;
+  const existing = classCatalog.find((candidate) => candidate.courseCreationId === item.courseCreationId && candidate.sectionCreationId === item.sectionCreationId) || classCatalog.find((candidate) => candidate.code === item.code && candidate.section === item.section);
+  const meetings = Array.isArray(item.meetings) && item.meetings.length ? item.meetings : existing?.meetings || [];
+  return {
+    ...(existing || {}), ...item,
+    id: item.id || existing?.id || `saved-${item.courseCreationId}-${item.sectionCreationId}-${index}`,
+    code: item.code || existing?.code || "Saved course",
+    name: item.name || existing?.name || item.code || "Saved course",
+    section: item.section || existing?.section || "TBA",
+    professor: item.professor || existing?.professor || "Faculty TBA",
+    credits: Number(item.credits || existing?.credits || 3),
+    meetings,
+    days: meetings.length ? [...new Set(meetings.map((meeting) => meeting.day).filter(Boolean))] : (item.days?.length ? item.days : existing?.days || ["Mon"]),
+    start: item.start || existing?.start || meetings[0]?.start || "08:00",
+    end: item.end || existing?.end || meetings[0]?.end || "09:30",
+    room: item.room || existing?.room || meetings[0]?.room || "TBA",
+    modality: item.modality || existing?.modality || "F2F"
+  };
+}
+
+function applyEnlistmentStatus(result) {
+  enlistmentStatusSyncInFlight = false;
+  if (!result?.ok || result.complete !== true || !Array.isArray(result.items)) {
+    setText("#submissionStatus", result?.message || "Archers Hub did not expose a complete saved-class list.");
+    setText("#enlistmentSyncStatus", "Sync unavailable");
+    return;
+  }
+  const savedClasses = result.items.map(normalizeEnlistmentClass).filter(Boolean);
+  const savedPairs = new Set(savedClasses.map((item) => `${item.courseCreationId}|${item.sectionCreationId}`));
+  classCatalog = [...savedClasses, ...classCatalog.filter((item) => !savedPairs.has(`${item.courseCreationId}|${item.sectionCreationId}`))];
+  termCatalogs.incoming = classCatalog;
+  advancedSearchCourses = [...classCatalog];
+  planOccurrences = savedClasses.flatMap((classItem) => classMeetings(classItem).map((meeting, index) => ({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality })));
+  enlistmentStatusSynced = true;
+  autoEnlistCompletedFingerprint = planFingerprint();
+  saveAccountData();
+  renderCalendar();
+  renderClassList();
+  setText("#enlistmentSyncStatus", `${savedClasses.length} saved class${savedClasses.length === 1 ? "" : "es"} synced`);
+  setText("#submissionStatus", `${savedClasses.length} saved class${savedClasses.length === 1 ? "" : "es"} loaded from Archers Hub.`);
+  showToast(`${savedClasses.length} saved class${savedClasses.length === 1 ? "" : "es"} synced from Archers Hub.`, "success");
+}
+
+function syncEnlistmentStatus() {
+  if (enlistmentStatusSyncInFlight) return;
+  enlistmentStatusSyncInFlight = true;
+  setText("#enlistmentSyncStatus", "Syncing saved classes…");
+  if (!sendNative("enlistment-sync")) {
+    enlistmentStatusSyncInFlight = false;
+    setText("#enlistmentSyncStatus", "Desktop sync required");
+  }
+}
+
 async function hydrateArcherEyeStats() {
   if (archerEyeSyncPromise) return archerEyeSyncPromise;
   const names = [...new Set(classCatalog.map((item) => exactProfessorName(item.professor)).filter((name) => name && name !== "FACULTY TBA"))];
@@ -1015,14 +1074,16 @@ if (window.chrome?.webview) {
       const totalCount = Number(result.totalCount ?? result.results?.length ?? plannedSections().length);
       const savedCount = Number(result.selectedCount ?? (result.ok ? totalCount : 0));
       const saveSummary = `${savedCount}/${totalCount} classes saved through Archers Hub Save & Next.`;
-      if (result.ok && ["saved", "save-request-sent", "submitted", "confirmed", "confirmation-sent"].includes(result.status)) {
+      if (result.ok && ["saved", "save-request-sent"].includes(result.status)) {
         autoEnlistCompletedFingerprint = planFingerprint();
         saveAccountData();
+        syncEnlistmentStatus();
       }
       updateAutoEnlistUi(result.status, result.message);
       $("#submissionStatus").textContent = result.ok && result.status === "saved" ? saveSummary : result.message || `Archers Hub status: ${result.status}`;
       showToast(result.ok && result.status === "saved" ? saveSummary : result.message || `Enlistment ${result.status}.`, result.ok ? "success" : "error");
     }
+    if (message.type === "enlistment-status") applyEnlistmentStatus(message.data || {});
     if (message.type === "native-error") showToast(message.message || "Desktop connector error.", "error");
   });
 }
@@ -1068,7 +1129,7 @@ async function submitEnlistment(automatic = false) {
   updateAutoEnlistUi();
   $("#submissionStatus").textContent = automatic ? `Enrollment window detected. Saving 0/${plan.length} classes through Archers Hub Save & Next…` : `Saving 0/${plan.length} classes through the Archers Hub enlistment flow…`;
   $("#submitEnlistmentButton").disabled = true;
-  if (!sendNative("enlistment-submit", { plan, automatic, finalize: false })) {
+  if (!sendNative("enlistment-submit", { plan, automatic, finalize: false, reconcile: enlistmentStatusSynced })) {
     autoEnlistInFlight = false;
     updateAutoEnlistUi();
     $("#submissionStatus").textContent = "Launch the Windows desktop build to submit through Archers Hub.";
@@ -1478,6 +1539,7 @@ function initEvents() {
   });
   $$(".filter-pill").forEach((button) => button.addEventListener("click", () => { activeFilter = button.dataset.filter; $$(".filter-pill").forEach((item) => item.classList.toggle("active", item === button)); renderClassList(); }));
   $("#resetPlanButton").addEventListener("click", () => { seedPlan(); renderCalendar(); renderClassList(); showToast("Incoming-term plan cleared.", "success"); });
+  $("#syncEnlistmentButton").addEventListener("click", syncEnlistmentStatus);
   $("#preparePlanButton").addEventListener("click", openPlanModal);
   $("#closePlanModal").addEventListener("click", closePlanModal);
   $("#cancelModalButton").addEventListener("click", closePlanModal);

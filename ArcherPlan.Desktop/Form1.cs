@@ -225,9 +225,21 @@ public sealed class Form1 : Form
             }
             if (action == "enlistment-submit" && root.TryGetProperty("plan", out var plan))
             {
-                var result = await _portal.SubmitPlanAsync(plan);
+                if (root.TryGetProperty("finalize", out var finalizeNode) && finalizeNode.ValueKind == JsonValueKind.True)
+                {
+                    PostToApp(new { type = "enlistment-result", data = new { ok = false, status = "final-submit-blocked", message = "ArcherPlan only uses Save & Next; Final Submit is disabled." } });
+                    return;
+                }
+                var reconcile = root.TryGetProperty("reconcile", out var reconcileNode) && reconcileNode.ValueKind == JsonValueKind.True;
+                var result = await _portal.SubmitPlanAsync(plan, reconcile);
                 _enlistmentStatus = result.TryGetProperty("status", out var status) ? status.GetString() ?? "unknown" : "unknown";
                 PostToApp(new { type = "enlistment-result", data = result });
+                return;
+            }
+            if (action == "enlistment-sync")
+            {
+                var result = await _portal.SyncEnlistmentStatusAsync();
+                PostToApp(new { type = "enlistment-status", data = result });
             }
         }
         catch (Exception ex)

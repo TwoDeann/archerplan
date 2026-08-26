@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const root = new URL("../", import.meta.url);
+const [html, app, form, portal, docs] = await Promise.all([
+  readFile(new URL("index.html", root), "utf8"),
+  readFile(new URL("src/app.mjs", root), "utf8"),
+  readFile(new URL("ArcherPlan.Desktop/Form1.cs", root), "utf8"),
+  readFile(new URL("ArcherPlan.Desktop/PortalConnector.cs", root), "utf8"),
+  readFile(new URL("docs/ENLISTMENT_REVERSE_ENGINEERING.md", root), "utf8")
+]);
+const submitter = portal.slice(portal.indexOf("public async Task<JsonElement> SubmitPlanAsync"), portal.indexOf("private async Task EnsureSessionReadyAsync"));
+
+assert.match(html, /id="syncEnlistmentButton"/);
+assert.match(html, /Final Submit is never clicked/);
+assert.match(app, /function syncEnlistmentStatus\(\)/);
+assert.match(app, /sendNative\("enlistment-sync"\)/);
+assert.match(app, /function applyEnlistmentStatus\(result\)/);
+assert.match(app, /reconcile: enlistmentStatusSynced/);
+assert.match(form, /action == "enlistment-sync"/);
+assert.match(form, /SubmitPlanAsync\(plan, reconcile\)/);
+assert.match(form, /final-submit-blocked/);
+assert.match(portal, /SyncEnlistmentStatusAsync/);
+assert.match(portal, /GetEnlistmentApprovalStatus/);
+assert.match(portal, /const reconcile=__RECONCILE__/);
+assert.match(submitter, /if\(reconcile\)/);
+assert.doesNotMatch(submitter, /btnConfirmEnlistment/);
+assert.match(docs, /Saved-status reconciliation/);
+
+console.log("PASS: ArcherPlan saved enlistment status sync, additive selection, planner reconciliation, and no-final-submit contract");

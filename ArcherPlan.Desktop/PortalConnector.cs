@@ -122,6 +122,36 @@ internal sealed class PortalConnector : IDisposable
         return await ProbeSessionAsync(publish: false, allowDisconnect: true);
     }
 
+    public async Task<JsonElement> SyncEnlistmentStatusAsync()
+    {
+        await EnsureViewAsync(EnlistmentUrl, false);
+        await ProbeSessionAsync(publish: false, allowDisconnect: false);
+        if (!IsConnected) return Error("Sign in to Archers Hub from ArcherPlan, then retry.", "authentication-required");
+        var accountIdJson = JsonSerializer.Serialize(_accountId);
+        const string template = """
+        (async()=>{
+          try{
+            const accountId=__ACCOUNT_ID__;
+            const textOf=node=>String(node?.innerText||node?.textContent||'').replace(/\s+/g,' ').trim();
+            const read=(node,keys)=>{for(const key of keys){const value=node?.[key];if(value!==undefined&&value!==null&&String(value).trim()!=='')return value;}return''};
+            const valueFor=names=>{for(const name of names){const node=document.querySelector('#'+name+', [name="'+name+'"], [data-field="'+name+'"]');if(node?.value)return String(node.value).trim();}return''};
+            const post=async(url,values={})=>{const response=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams(values).toString()});const body=await response.text();if(!response.ok)throw new Error('Archers Hub returned '+response.status);try{return JSON.parse(body)}catch{return null}};
+            const to24=value=>{const match=String(value||'').trim().match(/(\d{1,2}):?(\d{2})?\s*(AM|PM)?/i);if(!match)return'';let hour=Number(match[1]);const minute=Number(match[2]||0);if(match[3]){hour%=12;if(match[3].toUpperCase()==='PM')hour+=12;}return String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0')};
+            const dayMap={MON:'Mon',MONDAY:'Mon',TUE:'Tue',TUESDAY:'Tue',WED:'Wed',WEDNESDAY:'Wed',THU:'Thu',THURSDAY:'Thu',FRI:'Fri',FRIDAY:'Fri',SAT:'Sat',SATURDAY:'Sat',SUN:'Sun',SUNDAY:'Sun'};
+            const parseMeetings=raw=>{if(Array.isArray(raw))return raw.map(item=>({day:dayMap[String(read(item,['day','DAY','Day'])||'').toUpperCase()]||String(read(item,['day','DAY','Day'])||''),start:to24(read(item,['start','START','TIME_FROM','TIMEFROM'])),end:to24(read(item,['end','END','TIME_TO','TIMETO'])),room:String(read(item,['room','ROOM','location','LOCATION','mode','MODE'])||'')})).filter(item=>item.day&&item.start&&item.end);const text=String(raw||'');const output=[];const re=/\[\s*([A-Z]+)\s*-\s*(\d{1,2}:?\d{2}\s*(?:AM|PM)?)\s*-\s*(\d{1,2}:?\d{2}\s*(?:AM|PM)?)\s*:\s*([^\]]+)\]/gi;let match;while((match=re.exec(text)))output.push({day:dayMap[match[1].toUpperCase()]||match[1],start:to24(match[2]),end:to24(match[3]),room:String(match[4]).replace(/^Room\s*-\s*/i,'').trim()});return output};
+            const normalize=item=>{if(!item||typeof item!=='object'||Array.isArray(item))return null;const courseCreationId=String(read(item,['COURSE_CREATION_ID','COURSE_CREATIONID','courseCreationId','COURSE_ID','COURSEID'])||'').trim();const sectionCreationId=String(read(item,['SECTION_CREATION_ID','SECTION_CREATIONID','sectionCreationId','SECTION_ID','SECTIONID'])||'').trim();const code=String(read(item,['COURSE_CODE','COURSECODE','SUBJECT_CODE','SUBJECTCODE','code','CODE'])||'').trim();const section=String(read(item,['SECTION_NAME','SECTION','section','SECTIONNAME'])||'').trim();const name=String(read(item,['COURSE_NAME','SUBJECT_NAME','courseName','name','NAME'])||'').trim();if(!courseCreationId||!sectionCreationId||(!code&&!name))return null;const rawMeetings=read(item,['MEETINGS','meetings','SCHEDULE_LIST','ScheduleList']);const meetings=parseMeetings(rawMeetings||read(item,['SCHEDULE','SCHEDULES','SCHEDULE_DISPLAY']));const professor=String(read(item,['MAIN_TEACHER','TEACHER_NAME','TEACHER','PROFESSOR','professor'])||'Faculty TBA').trim();const room=String(read(item,['ROOM','room','LOCATION','location'])||meetings.map(meeting=>meeting.room).filter(Boolean).join(' / ')||'TBA').trim();const modality=/online/i.test(room)||meetings.some(meeting=>/online/i.test(meeting.room))?'Online':'F2F';return{id:courseCreationId+'-'+sectionCreationId,code,name,section,professor,credits:Number(read(item,['CREDITS','credits','UNITS','units'])||3),courseCreationId,sectionCreationId,days:[...new Set(meetings.map(meeting=>meeting.day).filter(Boolean))],start:meetings[0]?.start||to24(read(item,['TIME_FROM','TIMEFROM','START']))||'08:00',end:meetings[0]?.end||to24(read(item,['TIME_TO','TIMETO','END']))||'09:30',room,modality,meetings};};
+            const approvalFields={academicSessionId:valueFor(['academicSessionId','ACADEMIC_SESSION_ID','hdnAcademicSessionId']),enrollmentSemesterId:valueFor(['enrollmentSemesterId','ENROLLMENT_SEMESTER_ID','hdnEnrollmentSemesterId']),studyLevelId:valueFor(['studyLevelId','STUDY_LEVEL_ID','hdnStudyLevelId']),campusNo:valueFor(['campusNo','CAMPUSNO','hdnCampusNo'])};
+            let approval=null;try{if(Object.values(approvalFields).some(Boolean))approval=await post('/Enlistment_V2/GetEnlistmentApprovalStatus/',approvalFields)}catch(error){approval={requestError:String(error?.message||error)}}
+            const rawItems=[];let collectionSeen=false;const visit=(node,key='')=>{if(Array.isArray(node)){if(/course|section|selection|enlist/i.test(key))collectionSeen=true;node.forEach(child=>visit(child,key));return;}if(!node||typeof node!=='object')return;const candidate=normalize(node);if(candidate)rawItems.push(candidate);Object.entries(node).forEach(([childKey,child])=>visit(child,childKey));};visit(approval,'approval');
+            const domItems=[...document.querySelectorAll('tr,[data-course-creation-id],[data-course-id]')].map(row=>{const hidden=row.querySelector('input[id^="hdnCourseCreationId"],input[id^="hdnRestudyCourseCreationId"],input[name*="CourseCreation" i]');const select=row.querySelector('select[name="ddlSection"],select[id^="ddlSection"],select[name*="Section" i]');const courseCreationId=String(hidden?.value||row.getAttribute('data-course-creation-id')||row.getAttribute('data-course-id')||'').trim();const sectionCreationId=String(select?.value||row.getAttribute('data-section-creation-id')||'').trim();const raw=textOf(row);const code=String(row.getAttribute('data-course-code')||((raw.match(/\b[A-Z]{2,8}\d{1,4}\b/)||[])[0]||'')).trim();const checkbox=row.querySelector('input[type="checkbox"]');const selected=checkbox?checkbox.checked:/selected|enlisted|registered/i.test(row.className+' '+row.getAttribute('data-status'));return selected&&courseCreationId&&sectionCreationId?normalize({courseCreationId,sectionCreationId,code,name:raw,section:select?.selectedOptions?.[0]?.textContent||'',professor:row.getAttribute('data-professor')||'',schedule:row.getAttribute('data-schedule')||''}):null}).filter(Boolean);rawItems.push(...domItems);
+            const unique=[...new Map(rawItems.map(item=>[item.courseCreationId+'|'+item.sectionCreationId,item])).values()];
+            return{ok:true,status:'synced',source:'direct:/Enlistment_V2/GetEnlistmentApprovalStatus + rendered status',complete:collectionSeen||unique.length>0,items:unique,accountId,approvalAvailable:!!approval,message:unique.length?'Saved enlistment classes loaded from Archers Hub.':'No saved enlistment classes were exposed by Archers Hub.'};
+          }catch(error){return{ok:false,status:'request-failed',message:String(error?.message||error),items:[],complete:false}}
+        })()
+        """;
+        return await ExecuteJsonAsync(template.Replace("__ACCOUNT_ID__", accountIdJson, StringComparison.Ordinal));
+    }
+
     public async Task<JsonElement> SyncCurriculumAsync()
     {
         await EnsureSessionReadyAsync();
@@ -210,7 +240,7 @@ internal sealed class PortalConnector : IDisposable
         return await ExecuteJsonAsync(script);
     }
 
-    public async Task<JsonElement> SubmitPlanAsync(JsonElement plan)
+    public async Task<JsonElement> SubmitPlanAsync(JsonElement plan, bool reconcile = false)
     {
         await EnsureViewAsync(EnlistmentUrl, false);
         await ProbeSessionAsync(publish: false, allowDisconnect: false);
@@ -221,13 +251,14 @@ internal sealed class PortalConnector : IDisposable
           const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
           const textOf=selector=>[...document.querySelectorAll(selector)].map(node=>String(node.innerText||node.textContent||'').replace(/\s+/g,' ').trim()).filter(Boolean).join(' | ');
           try{
-            const plan=__PLAN__;
+            const plan=__PLAN__; const reconcile=__RECONCILE__;
             if(!Array.isArray(plan)||!plan.length)return{ok:false,status:'empty-plan',message:'The incoming-term plan has no classes.'};
             if(/Enlistment Activity is currently not available|enlistment period (?:is )?(?:closed|not available)|not yet available/i.test(document.body?.innerText||''))return{ok:false,status:'window-closed',message:'The Archers Hub enlistment activity is currently unavailable.'};
             const isStep2Active=()=>{const tab=document.querySelector('a[href="#STEP2"],[role="tab"][href="#STEP2"],[role="tab"][aria-controls="STEP2"]');return !!(tab&&(tab.classList.contains('active')||tab.getAttribute('aria-selected')==='true'||tab.parentElement?.classList.contains('active')))};
             const step2=document.querySelector('a[href="#STEP2"],[role="tab"][href="#STEP2"],[role="tab"][aria-controls="STEP2"]');
             if(step2&&!isStep2Active()){step2.click();const step2Deadline=Date.now()+10000;while(Date.now()<step2Deadline&&!document.querySelector('input[id^="hdnCourseCreationId"],input[id^="hdnRestudyCourseCreationId"]'))await wait(100);}
             if(!document.querySelector('input[id^="hdnCourseCreationId"],input[id^="hdnRestudyCourseCreationId"]'))return{ok:false,status:'step2-unavailable',message:'Archers Hub Step 2 Course Selection did not become available.',totalCount:plan.length,selectedCount:0};
+            if(reconcile){const planned=new Set(plan.map(item=>String(item?.courseCreationId||'').trim()+'|'+String(item?.sectionCreationId||'').trim()));for(const row of [...document.querySelectorAll('tr')]){const hidden=row.querySelector('input[id^="hdnCourseCreationId"],input[id^="hdnRestudyCourseCreationId"]');const checkbox=row.querySelector('input[type="checkbox"]');const section=row.querySelector('select[name="ddlSection"],select[id^="ddlSection"]');if(hidden&&checkbox?.checked&&section&&!planned.has(String(hidden.value||'').trim()+'|'+String(section.value||'').trim()))checkbox.click();}}
             const results=[];
             for(const item of plan){
               const courseId=String(item?.courseCreationId||'').trim();
@@ -262,7 +293,7 @@ internal sealed class PortalConnector : IDisposable
           }catch(error){return{ok:false,status:'request-failed',message:String(error?.message||error)}}
         })()
         """;
-        var script = template.Replace("__PLAN__", planJson, StringComparison.Ordinal);
+        var script = template.Replace("__PLAN__", planJson, StringComparison.Ordinal).Replace("__RECONCILE__", reconcile ? "true" : "false", StringComparison.Ordinal);
         return await ExecuteJsonAsync(script);
     }
 

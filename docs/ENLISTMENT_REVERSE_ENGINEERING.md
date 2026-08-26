@@ -64,6 +64,12 @@ Course Finder searches accept an optional section token after the course query, 
 
 The connector does not click `Final Submit`. The front end marks the plan complete only for the `saved`/`save-request-sent` results, so the automatic watcher does not repeat a plan after Save & Next has succeeded.
 
+## Saved-status reconciliation
+
+The desktop connector also provides a read-only `enlistment-sync` action. It reads the portal's `GetEnlistmentApprovalStatus` response and the rendered saved-class rows, normalizes the course/section identifiers and meetings, and sends the result back to the planner. A complete response replaces the planner's saved incoming-term occurrences, so the calendar can be edited from the actual Archers Hub state.
+
+When a plan has been synchronized from the portal, a later Save & Next request reconciles checked rows against the planner: newly added rows are selected and removed planner rows are unchecked. Before the first status sync, the connector preserves already-checked portal rows so adding one class does not discard existing selections. Both paths stop at Save & Next and never invoke `btnConfirmEnlistment` / Final Submit.
+
 ## Read-only evidence captured
 
 - Step 2 contained the selectable course tables, row checkboxes, row section selects, and the `Save & Next` button.

@@ -12,7 +12,7 @@ assert.match(submitter, /status:'saved'/);
 assert.match(submitter, /Save & Next/);
 assert.doesNotMatch(submitter, /btnConfirmEnlistment/);
 assert.doesNotMatch(submitter, /\.click\(\).*Final/);
-assert.match(app, /\["saved", "save-request-sent", "submitted", "confirmed", "confirmation-sent"\]/);
+assert.match(app, /\["saved", "save-request-sent"\]/);
 assert.match(app, /finalize: false/);
 
 console.log("PASS: ArcherPlan Save & Next enlistment mapping, guarded selection, and no-final-submit contract");
