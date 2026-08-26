@@ -33,7 +33,8 @@ const expectedSelections = plan.map(({ courseCreationId, sectionCreationId }) =>
 const productionSubmitScript = (reconcile, selectedPlan = plan) => connectorSource
   .slice(scriptStart, scriptEnd)
   .replace('__PLAN__', JSON.stringify(selectedPlan))
-  .replace('__RECONCILE__', reconcile ? 'true' : 'false');
+  .replace('__RECONCILE__', reconcile ? 'true' : 'false')
+  .replace('__KNOWN_SAVED__', JSON.stringify(['code:CCAPDEV|section:S01']));
 const productionSyncScript = connectorSource
   .slice(syncScriptStart, syncScriptEnd)
   .replace('__ACCOUNT_ID__', JSON.stringify('clone-student'));
@@ -78,7 +79,7 @@ const clonePage = (mode) => `<!doctype html>
     </section>
     <section id="STEP3"><h2>Review</h2><table><tbody><tr data-course-creation-id="course-ccapdev" data-section-creation-id="section-s01" data-course-code="CCAPDEV" data-section="S01"><td>CCAPDEV</td><td>S01</td><td>Saved &amp; Nexted</td></tr></tbody></table></section>
     <pre id="syncResult"></pre>
-    <pre id="cloneResult"></pre>
+  <pre id="cloneResult"></pre>
   </main>
   <script>
     const step2 = document.querySelector('#step2');

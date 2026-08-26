@@ -25,12 +25,13 @@ assert.match(portal, /query\?matched:normalized/);
 assert.match(server, /const courses = query \? (suggestions|visibleSuggestions) : \[\.\.\.courseMap\.values\(\)\]/);
 assert.match(form, /if \(_latestCurriculum is null\)/);
 assert.match(form, /TryStartLocalServer\(\)/);
+assert.match(form, /SubmitPlanAsync\(plan, reconcile, savedKeys\)/);
 assert.match(form, /_localAppOrigin/);
 assert.match(program, /SingleInstance/);
 assert.match(program, /FocusExistingInstance/);
 assert.match(packaging, /PublishTrimmed=false/);
 assert.doesNotMatch(packaging, /PublishTrimmed=true/);
-assert.match(csproj, /<Version>0\.19\.14<\/Version>/);
+assert.match(csproj, /<Version>0\.19\.15<\/Version>/);
 assert.match(changelog, /0\.19\.5 — bounded advanced GE search and native request backpressure/);
 
 console.log("PASS: ArcherPlan v0.19.5 single-instance startup, port fallback, and stable WinForms packaging contract");

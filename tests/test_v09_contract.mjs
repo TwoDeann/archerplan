@@ -29,7 +29,7 @@ assert.match(app, /requestWatchCourseSuggestions/);
 assert.match(app, /refreshWatchedCourses/);
 assert.match(app, /accountStorageKey\("autoEnlist"\)/);
 assert.match(app, /setInterval\(autoEnlistTick, 750\)/);
-assert.match(app, /sendNative\("enlistment-submit", \{ plan, automatic, finalize: false, reconcile: enlistmentStatusSynced \}\)/);
+assert.match(app, /sendNative\("enlistment-submit", \{ plan, automatic, finalize: false, reconcile: enlistmentStatusSynced, savedKeys: \[\.\.\.savedEnlistmentKeys\] \}\)/);
 assert.match(app, /syncEnlistmentStatus/);
 assert.match(app, /summaryRemainingUnits/);
 assert.match(app, /flowchartCodes/);

@@ -255,18 +255,19 @@ internal sealed class PortalConnector : IDisposable
         return await ExecuteJsonAsync(script);
     }
 
-    public async Task<JsonElement> SubmitPlanAsync(JsonElement plan, bool reconcile = false)
+    public async Task<JsonElement> SubmitPlanAsync(JsonElement plan, bool reconcile = false, JsonElement? knownSavedKeys = null)
     {
         await EnsureViewAsync(EnlistmentUrl, false);
         await ProbeSessionAsync(publish: false, allowDisconnect: false);
         if (!IsConnected) return Error("Sign in to Archers Hub from ArcherPlan, then retry.", "authentication-required");
         var planJson = plan.GetRawText();
+        var savedKeysJson = knownSavedKeys?.GetRawText() ?? "[]";
         const string template = """
         (async()=>{
           const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
           const textOf=selector=>[...document.querySelectorAll(selector)].map(node=>String(node.innerText||node.textContent||'').replace(/\s+/g,' ').trim()).filter(Boolean).join(' | ');
           try{
-            const plan=__PLAN__; const reconcile=__RECONCILE__;
+            const plan=__PLAN__; const reconcile=__RECONCILE__; const knownSaved=new Set(__KNOWN_SAVED__);
             if(!Array.isArray(plan)||!plan.length)return{ok:false,status:'empty-plan',message:'The incoming-term plan has no classes.'};
             if(/Enlistment Activity is currently not available|enlistment period (?:is )?(?:closed|not available)|not yet available/i.test(document.body?.innerText||''))return{ok:false,status:'window-closed',message:'The Archers Hub enlistment activity is currently unavailable.'};
             const courseHiddenSelector='input[id^="hdnCourseCreationId" i],input[id^="hdnRestudyCourseCreationId" i],input[name*="CourseCreation" i],input[data-course-creation-id]';
@@ -277,7 +278,8 @@ internal sealed class PortalConnector : IDisposable
             const courseIdOf=row=>String(row?.querySelector(courseHiddenSelector)?.value||row?.getAttribute('data-course-creation-id')||row?.querySelector('[data-course-creation-id]')?.getAttribute('data-course-creation-id')||'').trim();
             const sectionOf=row=>row?.querySelector(sectionSelector);
             const codeOf=row=>String(row?.getAttribute('data-course-code')||((String(row?.innerText||row?.textContent||'').match(/\b[A-Z]{2,8}\d{0,4}\b/)||[])[0]||'')).trim();
-            const sectionToken=value=>normalizeToken((String(value||'').match(/\b[A-Z]{1,3}\d{1,3}[A-Z]?\b/)||[])[0]||value);
+            const sectionToken=value=>normalizeToken((String(value||'').match(/\b[A-Z]{1,3}\d{1,3}[A-Z]?\b/i)||[])[0]||value);
+            const savedIdentity=(row,sectionValue)=>{const code=normalizeToken(codeOf(row));const rawSection=typeof sectionValue==='string'?sectionValue:sectionValue?.value||sectionValue?.selectedOptions?.[0]?.textContent||sectionOf(row)?.value||sectionOf(row)?.selectedOptions?.[0]?.textContent||'';const section=sectionToken(rawSection);return code&&section?'code:'+code+'|section:'+section:''};
             const courseRows=()=>[...document.querySelectorAll('tr')].filter(row=>!!row.querySelector('input[type="checkbox"]')&&!!sectionOf(row)&&(!!courseIdOf(row)||!!codeOf(row)));
             const sectionOptionFor=(row,item)=>{
               const section=sectionOf(row); if(!section)return null;
@@ -308,7 +310,7 @@ internal sealed class PortalConnector : IDisposable
             if(step2&&!isStep2Active()){step2.click();await waitForStep2(1200);}
             if(!step2Ready()){const next=step2Next();if(next)next.click();await waitForStep2();}
             if(!step2Ready())return{ok:false,status:'step2-unavailable',message:'Archers Hub Step 2 is still loading or did not expose selectable course rows.',totalCount:plan.length,selectedCount:0};
-            if(reconcile){const planned=new Set(plan.map(item=>{const row=rowForItem(item);const option=sectionOptionFor(row,item);return row&&option?courseIdOf(row)+'|'+String(option.value||'').trim():''}).filter(Boolean));for(const row of courseRows()){const checkbox=row.querySelector('input[type="checkbox"]');const section=sectionOf(row);if(checkbox?.checked&&section&&!planned.has(courseIdOf(row)+'|'+String(section.value||'').trim()))checkbox.click();}}
+            if(reconcile){const planned=new Set(plan.map(item=>{const row=rowForItem(item);const option=sectionOptionFor(row,item);return row&&option?courseIdOf(row)+'|'+String(option.value||'').trim():''}).filter(Boolean));for(const row of courseRows()){const checkbox=row.querySelector('input[type="checkbox"]');const section=sectionOf(row);const identity=savedIdentity(row,section);if(checkbox?.checked&&section&&knownSaved.has(identity)&&!planned.has(courseIdOf(row)+'|'+String(section.value||'').trim()))checkbox.click();}}
             const results=[];
             for(const item of plan){
               const courseId=String(item?.courseCreationId||'').trim();
@@ -341,7 +343,7 @@ internal sealed class PortalConnector : IDisposable
           }catch(error){return{ok:false,status:'request-failed',message:String(error?.message||error)}}
         })()
         """;
-        var script = template.Replace("__PLAN__", planJson, StringComparison.Ordinal).Replace("__RECONCILE__", reconcile ? "true" : "false", StringComparison.Ordinal);
+        var script = template.Replace("__PLAN__", planJson, StringComparison.Ordinal).Replace("__RECONCILE__", reconcile ? "true" : "false", StringComparison.Ordinal).Replace("__KNOWN_SAVED__", savedKeysJson, StringComparison.Ordinal);
         return await ExecuteJsonAsync(script);
     }
 

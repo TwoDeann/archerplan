@@ -26,7 +26,7 @@ assert.match(app, /reconcile: enlistmentStatusSynced/);
 assert.match(app, /step2-unavailable.*enlistment-control-unavailable.*save-timeout/s);
 assert.match(app, /Read the review step before/);
 assert.match(form, /action == "enlistment-sync"/);
-assert.match(form, /SubmitPlanAsync\(plan, reconcile\)/);
+assert.match(form, /SubmitPlanAsync\(plan, reconcile, savedKeys\)/);
 assert.match(form, /final-submit-blocked/);
 assert.match(portal, /SyncEnlistmentStatusAsync/);
 assert.match(portal, /GetEnlistmentApprovalStatus/);

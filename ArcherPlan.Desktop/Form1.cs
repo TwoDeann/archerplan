@@ -231,7 +231,8 @@ public sealed class Form1 : Form
                     return;
                 }
                 var reconcile = root.TryGetProperty("reconcile", out var reconcileNode) && reconcileNode.ValueKind == JsonValueKind.True;
-                var result = await _portal.SubmitPlanAsync(plan, reconcile);
+                var savedKeys = root.TryGetProperty("savedKeys", out var savedKeysNode) && savedKeysNode.ValueKind == JsonValueKind.Array ? savedKeysNode : (JsonElement?)null;
+                var result = await _portal.SubmitPlanAsync(plan, reconcile, savedKeys);
                 _enlistmentStatus = result.TryGetProperty("status", out var status) ? status.GetString() ?? "unknown" : "unknown";
                 PostToApp(new { type = "enlistment-result", data = result });
                 return;

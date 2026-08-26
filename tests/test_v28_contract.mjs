@@ -9,9 +9,13 @@ assert.match(portal, /AbortController\(\)/);
 assert.match(portal, /Promise\.all\(\[approvalTask,reportTask\]\)/);
 assert.match(portal, /sourceCounts/);
 assert.match(portal, /Date\.now\(\)\+6000/);
+assert.match(portal, /knownSaved/);
+assert.match(portal, /knownSaved\.has\(identity\)/);
 assert.match(app, /enlistmentSyncRetryCount/);
+assert.match(app, /savedEnlistmentKeys/);
+assert.match(app, /savedKeys: \[\.\.\.savedEnlistmentKeys\]/);
 assert.match(app, /function prepareSaveAndNext\(\)/);
 assert.match(app, /autoEnlistTick\(\);/);
 assert.match(html, /Capture the current incoming-term plan/);
 
-console.log("PASS: ArcherPlan v0.19.14 bounded status sync, retry recovery, and prepared Save & Next contract");
+console.log("PASS: ArcherPlan v0.19.15 bounded status sync, retry recovery, and prepared Save & Next contract");

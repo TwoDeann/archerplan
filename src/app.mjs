@@ -72,6 +72,7 @@ let enlistmentStatusSynced = false;
 let enlistmentStatusSyncInFlight = false;
 let enlistmentSyncRetryTimer = null;
 let enlistmentSyncRetryCount = 0;
+let savedEnlistmentKeys = new Set();
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -311,6 +312,7 @@ function saveAccountData() {
     ["advancedSearchWatchSnapshots", Object.fromEntries(advancedSearchWatchSnapshots)],
     ["autoEnlist", { enabled: autoEnlistEnabled, completedFingerprint: autoEnlistCompletedFingerprint }],
     ["enlistmentStatusSynced", enlistmentStatusSynced ? "1" : "0"],
+    ["savedEnlistmentKeys", [...savedEnlistmentKeys]],
     ["flowchartCodes", flowchartCourseCodes],
     ["flowchartModel", flowchartModel],
     ["windowStart", $("#windowStart")?.value || ""],
@@ -346,6 +348,7 @@ function loadAccountData(account) {
   autoEnlistEnabled = autoSettings.enabled === true;
   autoEnlistCompletedFingerprint = String(autoSettings.completedFingerprint || "");
   enlistmentStatusSynced = storageGet(accountStorageKey("enlistmentStatusSynced"), "0") === "1";
+  savedEnlistmentKeys = new Set(storageArray(accountStorageKey("savedEnlistmentKeys")));
   const storedPlan = storageJson(accountStorageKey("plan"), { classes: [], occurrences: [] });
   classCatalog = [];
   const storedClasses = Array.isArray(storedPlan.classes) ? storedPlan.classes : [];
@@ -1085,6 +1088,7 @@ function applyEnlistmentStatus(result) {
   }
   const savedPairs = new Set(savedClasses.map((item) => `${item.courseCreationId}|${item.sectionCreationId}`));
   const savedIdentitySet = new Set(savedClasses.map(classIdentity));
+  savedEnlistmentKeys = result.authoritative === true ? savedIdentitySet : new Set([...savedEnlistmentKeys, ...savedIdentitySet]);
   replaceClassCatalog([...savedClasses, ...classCatalog.filter((item) => !savedIdentitySet.has(classIdentity(item)) && !savedPairs.has(`${item.courseCreationId}|${item.sectionCreationId}`))]);
   const syncedClasses = savedClasses.map((item) => classCatalog.find((candidate) => classIdentity(candidate) === classIdentity(item))).filter(Boolean);
   termCatalogs.incoming = classCatalog;
@@ -1185,6 +1189,7 @@ if (window.chrome?.webview) {
       const saveSummary = `${savedCount}/${totalCount} classes saved through Archers Hub Save & Next.`;
       if (result.ok && ["saved", "save-request-sent"].includes(result.status)) {
         autoEnlistCompletedFingerprint = planFingerprint();
+        plannedSections().map(classIdentity).filter(Boolean).forEach((key) => savedEnlistmentKeys.add(key));
         saveAccountData();
         syncEnlistmentStatus();
       }
@@ -1253,7 +1258,7 @@ async function submitEnlistment(automatic = false) {
   updateAutoEnlistUi();
   $("#submissionStatus").textContent = automatic ? `Enrollment window detected. Saving 0/${plan.length} classes through Archers Hub Save & Next…` : `Saving 0/${plan.length} classes through the Archers Hub enlistment flow…`;
   $("#submitEnlistmentButton").disabled = true;
-  if (!sendNative("enlistment-submit", { plan, automatic, finalize: false, reconcile: enlistmentStatusSynced })) {
+  if (!sendNative("enlistment-submit", { plan, automatic, finalize: false, reconcile: enlistmentStatusSynced, savedKeys: [...savedEnlistmentKeys] })) {
     autoEnlistInFlight = false;
     updateAutoEnlistUi();
     $("#submissionStatus").textContent = "Launch the Windows desktop build to submit through Archers Hub.";

@@ -1,7 +1,9 @@
-## 0.19.14 — resilient status sync and prepared Save & Next
+## 0.19.15 — resilient status sync and prepared Save & Next
 - Adds bounded parallel approval/report reads and a longer Step 3 render window so slow Hub responses fall back cleanly instead of blocking the connector.
 - Retries transient saved-status sync failures and merges approval, report, and rendered Step 3 rows before identity deduplication.
 - Makes Prepare Save & Next capture the current plan; with Instant auto-enlist enabled, the current schedule is submitted through Save & Next when the window opens.
+- Carries normalized saved course/section identities into Save & Next reconciliation so partial sync data does not uncheck existing Archers Hub selections.
+- Fixes lower-case portal section value matching and expands clone coverage for PE-like additions and removals.
 
 # Changelog
 
