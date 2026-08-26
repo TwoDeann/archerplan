@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { readFile, rm, mkdtemp } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const delayMs = Number(process.env.CLONE_DELAY_MS ?? 60_000);
+assert(Number.isFinite(delayMs) && delayMs >= 0, 'CLONE_DELAY_MS must be a non-negative number');
+
+const connectorSource = await readFile(new URL('../ArcherPlan.Desktop/PortalConnector.cs', import.meta.url), 'utf8');
+const submitStart = connectorSource.indexOf('public async Task<JsonElement> SubmitPlanAsync');
+const rawStart = connectorSource.indexOf('const string template = """', submitStart);
+const scriptStart = rawStart + 'const string template = """'.length;
+const scriptEnd = connectorSource.indexOf('"""', scriptStart);
+assert(submitStart >= 0 && rawStart > submitStart && scriptEnd > scriptStart, 'production Save & Next script was not found');
+
+const plan = [
+  { code: 'GEMATMW', courseCreationId: 'course-gematmw', section: 'Y02', sectionCreationId: 'section-y02' },
+  { code: 'CCAPDEV', courseCreationId: 'course-ccapdev', section: 'S01', sectionCreationId: 'section-s01' },
+];
+const expectedSelections = plan.map(({ courseCreationId, sectionCreationId }) => ({ courseCreationId, sectionCreationId }));
+const productionSubmitScript = connectorSource
+  .slice(scriptStart, scriptEnd)
+  .replace('__PLAN__', JSON.stringify(plan));
+
+const state = {
+  readyAt: Date.now() + delayMs,
+  portalOpened: false,
+  postedSelections: null,
+  paths: [],
+};
+
+const json = (res, statusCode, payload) => {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body) });
+  res.end(body);
+};
+
+const clonePage = () => `<!doctype html>
+<html><head><meta charset="utf-8"><title>Local Archers Hub Clone</title></head>
+<body>
+  <nav>
+    <a href="#STEP1">Step 1</a>
+    <a id="step2" role="tab" href="#STEP2" aria-selected="false">Step 2</a>
+    <a id="step3" role="tab" href="#STEP3" aria-selected="false">Step 3</a>
+  </nav>
+  <main>
+    <section id="STEP2">
+      <table><tbody>
+        <tr data-course-row>
+          <td><input id="hdnCourseCreationId1" type="hidden" value="course-gematmw"><input id="course1" type="checkbox"></td>
+          <td>GEMATMW</td><td><select name="ddlSection"><option value="section-y01">Y01</option><option value="section-y02">Y02</option></select></td>
+        </tr>
+        <tr data-course-row>
+          <td><input id="hdnCourseCreationId2" type="hidden" value="course-ccapdev"><input id="course2" type="checkbox"></td>
+          <td>CCAPDEV</td><td><select name="ddlSection"><option value="section-s01">S01</option><option value="section-s02">S02</option></select></td>
+        </tr>
+      </tbody></table>
+      <button id="btnEnlistment" type="button">Save &amp; Next</button>
+    </section>
+    <section id="STEP3">Review</section>
+    <pre id="cloneResult"></pre>
+  </main>
+  <script>
+    const step2 = document.querySelector('#step2');
+    const step3 = document.querySelector('#step3');
+    step2.addEventListener('click', event => {
+      event.preventDefault();
+      step2.classList.add('active');
+      step2.setAttribute('aria-selected', 'true');
+    });
+    document.querySelector('#btnEnlistment').addEventListener('click', async () => {
+      const selections = [...document.querySelectorAll('tr[data-course-row]')].filter(row => row.querySelector('input[type="checkbox"]').checked).map(row => ({
+        courseCreationId: row.querySelector('input[id^="hdnCourseCreationId"]').value,
+        sectionCreationId: row.querySelector('select[name="ddlSection"]').value,
+      }));
+      const response = await fetch('/Enlistment_V2/SaveEnlistmentData/', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ selections }),
+      });
+      const saved = await response.json();
+      if (!response.ok) throw new Error(saved.message || 'clone Save & Next failed');
+      step3.classList.add('active');
+      step3.setAttribute('aria-selected', 'true');
+      document.querySelector('#cloneResult').textContent = JSON.stringify({ step2Active: step2.classList.contains('active'), status: 'saved', saved }, null, 2);
+    });
+  </script>
+  <script>${productionSubmitScript.replaceAll('</script', '<\\/script')}</script>
+</body></html>`;
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+  state.paths.push(`${req.method} ${url.pathname}${url.search}`);
+  const isReady = Date.now() >= state.readyAt;
+
+  if (url.pathname === '/api/dlsu/status') {
+    if (url.searchParams.get('open') === '1' && !isReady) {
+      json(res, 423, { available: false, connected: true, status: 'window-closed', portalOpened: false, message: 'Clone enlistment activity is locked until the test window opens.' });
+      return;
+    }
+    if (url.searchParams.get('open') === '1' && isReady) state.portalOpened = true;
+    json(res, 200, isReady
+      ? { available: true, connected: true, status: 'window-open', portalOpened: state.portalOpened, url: `http://127.0.0.1:${server.address().port}/Enlistment_V2/Index/2` }
+      : { available: false, connected: true, status: 'countdown', portalOpened: false, message: 'Waiting for the clone enlistment countdown.' });
+    return;
+  }
+
+  if (url.pathname === '/Enlistment_V2/Index/2' && !isReady) {
+    json(res, 423, { available: false, status: 'window-closed', message: 'Enlistment Activity is currently not available' });
+    return;
+  }
+  if (url.pathname === '/Enlistment_V2/Index/2' && isReady) {
+    state.portalOpened = true;
+    const body = clonePage();
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': Buffer.byteLength(body) });
+    res.end(body);
+    return;
+  }
+  if (url.pathname === '/Enlistment_V2/SaveEnlistmentData/' && req.method === 'POST') {
+    if (!isReady) { json(res, 423, { ok: false, message: 'The clone enlistment window is locked.' }); return; }
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const payload = JSON.parse(body);
+    state.postedSelections = payload.selections;
+    json(res, 200, { ok: true, status: 'saved', selectedCount: state.postedSelections.length });
+    return;
+  }
+  res.writeHead(404); res.end('not found');
+});
+
+const listen = () => new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const fetchJson = async (url) => {
+  const response = await fetch(url);
+  let payload = null;
+  try { payload = await response.json(); } catch { /* page-lock body is still asserted separately */ }
+  return { response, payload };
+};
+const findChrome = () => [
+  process.env.CHROME_PATH,
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files\\Google\\Chrome\\Application\\151.0.7922.170\\chrome.exe',
+].filter(candidate => candidate && existsSync(candidate))[0];
+const runChrome = (chrome, url, userDataDir) => new Promise((resolve, reject) => {
+  const child = spawn(chrome, [
+    '--headless=new', '--disable-gpu', '--disable-extensions', '--no-first-run', '--no-default-browser-check',
+    '--disable-background-networking', '--dump-dom', '--virtual-time-budget=15000', `--user-data-dir=${userDataDir}`, url,
+  ], { windowsHide: true });
+  let stdout = ''; let stderr = '';
+  child.stdout.on('data', chunk => { stdout += chunk; });
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const timer = setTimeout(() => { child.kill(); reject(new Error(`Chrome clone test timed out. stderr=${stderr}`)); }, 30_000);
+  child.on('error', error => { clearTimeout(timer); reject(error); });
+  child.on('close', code => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
+});
+
+let profileDir = null;
+try {
+  await listen();
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+  console.log(`CLONE_BASE=${base}`);
+  console.log(`CLONE_DELAY_MS=${delayMs}`);
+
+  const lockedStatus = await fetchJson(`${base}/api/dlsu/status`);
+  assert.equal(lockedStatus.response.status, 200);
+  assert.equal(lockedStatus.payload.status, 'countdown');
+  assert.equal(lockedStatus.payload.portalOpened, false);
+  console.log(`LOCKED_STATUS=${lockedStatus.response.status}`);
+  console.log(`LOCKED_STATUS_JSON=${JSON.stringify(lockedStatus.payload)}`);
+
+  const earlyOpen = await fetchJson(`${base}/api/dlsu/status?open=1`);
+  assert.equal(earlyOpen.response.status, 423);
+  assert.equal(earlyOpen.payload.status, 'window-closed');
+  assert.equal(earlyOpen.payload.portalOpened, false);
+  console.log(`EARLY_OPEN_STATUS=${earlyOpen.response.status}`);
+  console.log(`EARLY_OPEN_JSON=${JSON.stringify(earlyOpen.payload)}`);
+
+  const lockedPage = await fetchJson(`${base}/Enlistment_V2/Index/2`);
+  assert.equal(lockedPage.response.status, 423);
+  assert.match(lockedPage.payload.message, /not available/i);
+  console.log(`LOCKED_PAGE_STATUS=${lockedPage.response.status}`);
+
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, state.readyAt - Date.now()) + 50));
+  const readyStatus = await fetchJson(`${base}/api/dlsu/status?open=1`);
+  assert.equal(readyStatus.response.status, 200);
+  assert.equal(readyStatus.payload.status, 'window-open');
+  assert.equal(readyStatus.payload.portalOpened, true);
+  console.log(`READY_STATUS=${readyStatus.response.status}`);
+  console.log(`READY_JSON=${JSON.stringify(readyStatus.payload)}`);
+
+  profileDir = await mkdtemp(join(tmpdir(), 'archerplan-clone-'));
+  const chrome = findChrome();
+  const chromeRun = await runChrome(chrome, `${base}/Enlistment_V2/Index/2`, profileDir);
+  assert.equal(chromeRun.code, 0, `Chrome exited with ${chromeRun.code}: ${chromeRun.stderr}`);
+  assert.match(chromeRun.stdout, /"status": "saved"/);
+  assert.match(chromeRun.stdout, /"step2Active": true/);
+  assert.deepEqual(state.postedSelections, expectedSelections);
+  assert.equal(state.paths.filter(path => path.includes('FinalSubmit') || path.includes('ConfirmEnlistment')).length, 0);
+  console.log('STEP2_ACTIVE=true');
+  console.log(`SAVE_NEXT_POSTED=${state.postedSelections.length}`);
+  console.log('SELECTION_MATCH=true');
+  console.log('FINAL_SUBMIT_REQUESTS=0');
+  console.log('CLONE_TEST_PASS');
+} finally {
+  if (profileDir) await rm(profileDir, { recursive: true, force: true });
+  await new Promise(resolve => server.close(resolve));
+}
