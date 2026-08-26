@@ -9,7 +9,7 @@ const [html, app, styles, packageText] = await Promise.all([
   readFile(new URL("package.json", root), "utf8")
 ]);
 
-assert.equal(JSON.parse(packageText).version, "0.19.19");
+assert.equal(JSON.parse(packageText).version, "0.19.20");
 assert.match(html, /id="registeredClassList"/);
 assert.match(html, /id="pendingClassList"/);
 assert.match(html, /id="planChanges"/);
@@ -36,5 +36,6 @@ assert.match(app, /if \(status\.available\) await submitEnlistment\(true\)/);
 assert.match(styles, /planner-buckets/);
 assert.match(styles, /calendar-loading/);
 assert.match(styles, /class-list\.is-loading/);
+assert.match(app, /selection-preservation-failed/);
 
-console.log("PASS: ArcherPlan v0.19.19 separates registered classes, stages only pending changes, preserves Course Finder modality, and shows async loading state");
+console.log("PASS: ArcherPlan v0.19.20 separates registered classes, stages only pending changes, preserves Course Finder modality, and shows async loading state");

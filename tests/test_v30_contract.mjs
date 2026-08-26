@@ -18,4 +18,4 @@ assert.match(clone, /id="tblRegisteredCourses"/);
 assert.match(clone, /<th>Class Schedule<\/th>/);
 assert.doesNotMatch(clone, /data-course-creation-id=\"\$\{item\.COURSE_CREATION_ID\}/);
 
-console.log("PASS: ArcherPlan v0.19.19 parses the live Step 3 registered-course table without hidden IDs");
+console.log("PASS: ArcherPlan v0.19.20 parses the live Step 3 registered-course table without hidden IDs");

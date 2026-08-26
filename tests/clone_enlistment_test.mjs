@@ -262,14 +262,15 @@ try {
   console.log('SYNCED_CLASS_COUNT=6');
   console.log('REVIEW_ROWS_SYNCED=6');
   assert.deepEqual(state.submissions[0].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
-  assert.deepEqual(state.submissions[1], expectedSelections);
+  assert.deepEqual(state.submissions[1].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
   assert.deepEqual(state.submissions[2].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
-  assert.deepEqual(state.submissions[3], expectedSelections);
+  assert.deepEqual(state.submissions[3].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
   assert.equal(state.paths.filter(path => path.includes('FinalSubmit') || path.includes('ConfirmEnlistment')).length, 0);
   console.log('STEP2_ACTIVE=true');
   console.log(`SAVE_NEXT_POSTED=${state.submissions[0].length}`);
   console.log('EXISTING_SELECTION_PRESERVED=true');
   console.log(`RECONCILED_POSTED=${state.submissions[1].length}`);
+  console.log('RECONCILED_EXISTING_SELECTION_PRESERVED=true');
   console.log('STEP1_TO_STEP2_ADVANCED=true');
   console.log('STALE_IDENTIFIER_FALLBACK=true');
   console.log('DUPLICATE_STATUS_ROWS_DEDUPED=true');

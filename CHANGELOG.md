@@ -1,3 +1,9 @@
+## 0.19.20 — additive Save & Next preservation and live-window recovery
+
+- Instant auto-enlist now refreshes a stale closed enlistment page, waits for delayed Step 2 controls, and lets the live Archers Hub window override an expired manual end date.
+- Save & Next selects only the requested not-yet-registered sections, preserves every already checked row, verifies the requested rows stayed checked, and never clicks Final Submit.
+- Added a clone regression covering an existing checked selection plus a new class, delayed Step 2 rendering, Step 1 advancement, stale identifiers, and zero Final Submit requests.
+
 ## 0.19.19 — registered/pending planner split and staged Save & Next changes
 
 - Separated synced Archers Hub registrations from editable, not-yet-registered incoming-term classes.

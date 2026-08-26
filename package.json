@@ -1,6 +1,6 @@
 {
   "name": "archerplan",
-  "version": "0.19.19",
+  "version": "0.19.20",
   "private": true,
   "type": "module",
   "description": "Local-first DLSU enlistment planning companion with conflict-aware weekly scheduling.",

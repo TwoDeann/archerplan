@@ -70,7 +70,7 @@ The desktop connector also provides a read-only `enlistment-sync` action. It rea
 
 The sync path also opens the existing Step 3/review tab when it is available, re-queries the panel after activation, and reads its rendered rows as a second status source. Step 3 rows are treated as already saved/reviewed; the connector never clicks a save or confirmation control while reading them. If Step 3 exposes only course/section labels, the planner resolves them against the existing live catalog before accepting the saved status. If Save & Next reports that Step 2 did not become available, ArcherPlan immediately attempts this same read-only Step 3 sync instead of leaving the status at `Sync unavailable`.
 
-When a plan has been synchronized from the portal, a later Save & Next request reconciles checked rows against the planner: newly added rows are selected and removed planner rows are unchecked. Before the first status sync, the connector preserves already-checked portal rows so adding one class does not discard existing selections. Both paths stop at Save & Next and never invoke `btnConfirmEnlistment` / Final Submit.
+When a plan has been synchronized from the portal, a later Save & Next request is additive: newly added planner rows are selected, while every row already checked in Archers Hub is preserved. Planner removals are staged locally for review but are not sent as unchecks, so adding one class cannot discard existing selections. The connector verifies that the previously checked rows remain checked before dispatching Save & Next. Both paths stop at Save & Next and never invoke `btnConfirmEnlistment` / Final Submit.
 
 ## Read-only evidence captured
 

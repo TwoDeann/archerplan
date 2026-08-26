@@ -21,6 +21,7 @@ internal sealed class PortalConnector : IDisposable
     private bool _connected;
     private bool _cookiesPersisted;
     private int _signInWatchVersion;
+    private DateTimeOffset _lastEnlistmentAvailabilityRefresh = DateTimeOffset.MinValue;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _pendingScripts = new();
     // All requests share one WebView2 surface. Serializing navigation, DOM
     // reads, and POST-backed scripts prevents a Course Finder refresh or the
@@ -253,15 +254,15 @@ internal sealed class PortalConnector : IDisposable
             if(!campus||!session)return {ok:false,status:'configuration-unavailable',message:'Campus or incoming academic session is unavailable.'};
              const campusId=campus.CAMPUSNO??campus.CAMPUS_NO??campus.ID; const sessionId=session.ACADEMIC_SESSION_ID??session.ID; const cacheKey=String(campusId)+'|'+String(sessionId); if(cache.key!==cacheKey){cache.key=cacheKey;cache.courses=null;cache.normalized=null;cache.details={};}
              const courseRows=cache.courses || (cache.courses=pickArray(await post('/CourseFinder/GetCourseList/',{Campusno:campusId,AcademicSession:sessionId}),['CourseDrp','CourseList','Courses','Data']));
-             const normalized=cache.normalized || (cache.normalized=courseRows.map(item=>{const label=String(item.COURSE_NAME||item.COURSE_FULL_NAME||item.TEXT||'');const split=label.indexOf(' - ');const explicitCode=String(item.COURSE_CODE||item.CODE||'').trim();return {...item,code:(explicitCode||(split>=0?label.slice(0,split):label)).trim(),name:(split>=0?label.slice(split+3):String(item.SUBJECT_NAME||label)).trim(),courseCreationId:item.COURSE_CREATION_ID??item.VALUE??item.ID}}).filter(item=>item.code));
+             const normalized=cache.normalized || (cache.normalized=courseRows.map(item=>{const label=String(item.COURSE_NAME||item.COURSE_FULL_NAME||item.TEXT||'');const split=label.indexOf(' - ');const explicitCode=String(item.COURSE_CODE||item.CODE||'').trim();return {...item,code:(explicitCode||(split>=0?label.slice(0,split):label)).trim(),name:(split>=0?label.slice(split+3):String(item.SUBJECT_NAME||label)).trim(),courseCreationId:item.COURSE_CREATION_ID??item.COURSE_CREATIONID??item.COURSE_CREATION_NO??item.COURSE_ID??item.VALUE??item.ID}}).filter(item=>item.code));
             const rank=item=>{const code=item.code.toLowerCase(),name=item.name.toLowerCase();if(code===query)return 0;if(code.startsWith(query))return 1;if(code.includes(query))return 2;if(name.startsWith(query))return 3;return 4};
             const matched=normalized.filter(item=>!query||item.code.toLowerCase().includes(query)||item.name.toLowerCase().includes(query)).sort((a,b)=>rank(a)-rank(b)||a.code.localeCompare(b.code));
             const suggestions=matched.slice(0,8).map(item=>({code:item.code,name:item.name,courseCreationId:String(item.courseCreationId||'')})); const exactMatches=matched.filter(item=>item.code.toLowerCase()===query); const selectedCourses=selectedId?matched.filter(item=>String(item.courseCreationId)===selectedId):(query?(exactMatches.length?exactMatches:matched):normalized);
             const detailCandidates=selectedId?selectedCourses:(loadMatchingDetails&&query?matched.slice(0,180):(query?(exactMatches.length?exactMatches:[]):[])); const detailLimited=loadMatchingDetails&&query&&matched.length>detailCandidates.length; const to24=value=>{const m=String(value).trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);if(!m)return'08:00';let h=Number(m[1])%12;if(m[3].toUpperCase()==='PM')h+=12;return String(h).padStart(2,'0')+':'+m[2]};
             const dayMap={MONDAY:'Mon',TUESDAY:'Tue',WEDNESDAY:'Wed',THURSDAY:'Thu',FRIDAY:'Fri',SATURDAY:'Sat',SUNDAY:'Sun'}; const offerings=[];
              for(const course of detailCandidates){const detailKey=String(course.courseCreationId||course.code);const response=cache.details[detailKey] || (cache.details[detailKey]=await post('/CourseFinder/GetCFData/',{Campusno:campusId,AcademicSession:sessionId,Courseid:course.courseCreationId}));const rows=pickArray(response,['CFData','CourseFinderData','CourseSectionData','Data','Result']);
-              for(const row of rows){const sectionName=String(row.SECTION_NAME||row.SECTION||'');const normalizedSection=sectionName.replace(/\s+/g,'').toLowerCase();const wantedSection=sectionQuery.replace(/\s+/g,'');if(sectionQuery&&normalizedSection!==wantedSection&&!normalizedSection.startsWith(wantedSection))continue;const schedule=String(row.SCHEDULE||row.SCHEDULES||row.SCHEDULE_DISPLAY||'');const meetings=[];const re=/\[\s*([A-Z]+)\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))\s*:\s*([^\]]+)\]/gi;let match;while((match=re.exec(schedule)))meetings.push({day:dayMap[match[1].toUpperCase()]||match[1],start:to24(match[2]),end:to24(match[3]),room:match[4].replace(/^Room\s*-\s*/i,'').trim()});
-                const allOnline=meetings.length>0&&meetings.every(x=>/online/i.test(x.room));const someOnline=meetings.some(x=>/online/i.test(x.room));const capacity=Number(row.CAPACITY??row.ENROLL_CAP??row.ENROLL_CAPACITY??0);const enlisted=Number(row.ENLISTED??row.ENROLLED??0);const courseCreationId=String(row.COURSE_CREATION_ID??course.courseCreationId??'');const sectionCreationId=String(row.SECTION_CREATION_ID??row.SECTION_ID??'');
+              for(const row of rows){const sectionName=String(row.SECTION_NAME||row.SECTION||row.SECTION_CODE||'');const normalizedSection=sectionName.replace(/\s+/g,'').toLowerCase();const wantedSection=sectionQuery.replace(/\s+/g,'');if(sectionQuery&&normalizedSection!==wantedSection&&!normalizedSection.startsWith(wantedSection))continue;const schedule=String(row.SCHEDULE||row.SCHEDULES||row.SCHEDULE_DISPLAY||'');const meetings=[];const re=/\[\s*([A-Z]+)\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))\s*:\s*([^\]]+)\]/gi;let match;while((match=re.exec(schedule)))meetings.push({day:dayMap[match[1].toUpperCase()]||match[1],start:to24(match[2]),end:to24(match[3]),room:match[4].replace(/^Room\s*-\s*/i,'').trim()});
+                const allOnline=meetings.length>0&&meetings.every(x=>/online/i.test(x.room));const someOnline=meetings.some(x=>/online/i.test(x.room));const capacity=Number(row.CAPACITY??row.ENROLL_CAP??row.ENROLL_CAPACITY??0);const enlisted=Number(row.ENLISTED??row.ENROLLED??0);const courseCreationId=String(row.COURSE_CREATION_ID??row.COURSE_CREATIONID??row.COURSE_CREATION_NO??row.COURSE_ID??course.courseCreationId??'');const sectionCreationId=String(row.SECTION_CREATION_ID??row.SECTION_CREATIONID??row.SECTION_CREATION_NO??row.SECTION_ID??row.SECTION_NO??'');
                 offerings.push({id:[courseCreationId,sectionCreationId,row.BATCH_CREATION_ID||''].join('-'),code:course.code,name:course.name,courseCreationId,sectionCreationId,batchCreationId:String(row.BATCH_CREATION_ID||''),section:String(row.SECTION_NAME||row.SECTION||''),professor:String(row.MAIN_TEACHER||row.TEACHER_NAME||row.TEACHER||'Faculty TBA'),credits:Number(row.CREDITS||3),subjectType:String(row.SUBJECT_TYPE||row.COURSE_TYPE||''),schedule,meetings,days:[...new Set(meetings.map(x=>x.day))],start:meetings[0]?.start||'08:00',end:meetings[0]?.end||'09:30',room:meetings.map(x=>x.room).join(' / '),modality:allOnline?'Online':someOnline?'Hybrid':'F2F',capacity,enlisted,slots:Math.max(0,capacity-enlisted),remark:String(row.SECTION_REMARK||row.REMARK||''),startDate:String(row.START_DATE||''),endDate:String(row.END_DATE||'')});
               }
             }
@@ -282,9 +283,20 @@ internal sealed class PortalConnector : IDisposable
             return JsonSerializer.SerializeToElement(new { available = false, connected = true, source = "ArcherPlan countdown", status = "countdown", message = "Waiting for the enlistment countdown before opening Archers Hub Enlistment.", timezone = "Asia/Manila", controls = new { save = false, confirm = false, selectable = false } });
         await EnsureViewAsync(EnlistmentUrl, false);
         const string script = """
-        (()=>{const text=document.body?.innerText||'';const unavailable=/Enlistment Activity is currently not available|enlistment period (?:is )?(?:closed|not available)|not yet available/i.test(text);const save=document.querySelector('#btnEnlistment');const confirm=document.querySelector('#btnConfirmEnlistment');const rows=[...document.querySelectorAll('tr')].filter(row=>row.querySelector('input[type="checkbox"]')&&row.querySelector('select[name="ddlSection" i],select[id*="Section" i],select[name*="Section" i]'));const selectable=rows.length>0||!!document.querySelector('input[id^="hdnCourseCreationId" i],input[id^="hdnRestudyCourseCreationId" i],input[name*="CourseCreation" i]');const enabled=!!((save&&!save.disabled)||selectable);return{available:!unavailable&&enabled,connected:true,source:'direct:Enlistment_V2/Index/2',status:!unavailable&&enabled?'window-open':'window-closed',message:!unavailable&&enabled?'Your Archers Hub enlistment window is active.':'Waiting for your Archers Hub enlistment window.',detected:true,timezone:'Asia/Manila',controls:{save:!!save,confirm:!!confirm,selectable,rows:rows.length}}})()
+        (async()=>{const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));const read=()=>{const text=document.body?.innerText||'';const unavailable=/Enlistment Activity is currently not available|enlistment period (?:is )?(?:closed|not available)|not yet available/i.test(text);const save=document.querySelector('#btnEnlistment');const confirm=document.querySelector('#btnConfirmEnlistment');const rows=[...document.querySelectorAll('tr')].filter(row=>row.querySelector('input[type="checkbox"]')&&row.querySelector('select[name="ddlSection" i],select[id*="Section" i],select[name*="Section" i]'));const selectable=rows.length>0||!!document.querySelector('input[id^="hdnCourseCreationId" i],input[id^="hdnRestudyCourseCreationId" i],input[name*="CourseCreation" i]');const enabled=!!((save&&!save.disabled)||selectable);return{unavailable,save,confirm,selectable,enabled,rows:rows.length,textReady:!!text.trim()};};let state=read();const deadline=Date.now()+5000;while(!state.unavailable&&!state.enabled&&Date.now()<deadline){await wait(100);state=read();}return{available:!state.unavailable&&state.enabled,connected:true,source:'direct:Enlistment_V2/Index/2',status:!state.unavailable&&state.enabled?'window-open':'window-closed',message:!state.unavailable&&state.enabled?'Your Archers Hub enlistment window is active.':'Waiting for your Archers Hub enlistment window.',detected:true,timezone:'Asia/Manila',controls:{save:!!state.save,confirm:!!state.confirm,selectable:state.selectable,rows:state.rows}}})()
         """;
-        return await ExecuteJsonAsync(script);
+        var result = await ExecuteJsonAsync(script);
+        var unavailable = !result.TryGetProperty("available", out var available) || available.ValueKind != JsonValueKind.True;
+        // A page loaded before the window opened can keep its closed-state DOM.
+        // Refresh only the stale closed page, and rate-limit the refresh so the
+        // availability poll never fights the WebView2 navigation queue.
+        if (openEnlistment && unavailable && DateTimeOffset.UtcNow - _lastEnlistmentAvailabilityRefresh > TimeSpan.FromSeconds(8))
+        {
+            _lastEnlistmentAvailabilityRefresh = DateTimeOffset.UtcNow;
+            await NavigateAsync(EnlistmentUrl);
+            result = await ExecuteJsonAsync(script);
+        }
+        return result;
     });
 
     public Task<JsonElement> SubmitPlanAsync(JsonElement plan, bool reconcile = false, JsonElement? knownSavedKeys = null) => RunSerializedAsync(async () =>
@@ -302,7 +314,7 @@ internal sealed class PortalConnector : IDisposable
             const plan=__PLAN__; const reconcile=__RECONCILE__; const knownSaved=new Set(__KNOWN_SAVED__);
             if(!Array.isArray(plan)||!plan.length)return{ok:false,status:'empty-plan',message:'The incoming-term plan has no classes.'};
             if(/Enlistment Activity is currently not available|enlistment period (?:is )?(?:closed|not available)|not yet available/i.test(document.body?.innerText||''))return{ok:false,status:'window-closed',message:'The Archers Hub enlistment activity is currently unavailable.'};
-            const courseHiddenSelector='input[id^="hdnCourseCreationId" i],input[id^="hdnRestudyCourseCreationId" i],input[name*="CourseCreation" i],input[data-course-creation-id]';
+            const courseHiddenSelector='input[id^="hdnCourseCreationId" i],input[id^="hdnRestudyCourseCreationId" i],input[name*="CourseCreation" i],input[name*="course_creation" i],input[id*="course_creation" i],input[data-course-creation-id]';
             const sectionSelector='select[name="ddlSection" i],select[id^="ddlSection" i],select[name*="Section" i],select[id*="Section" i],select[data-section-creation-id]';
             const step2TabSelector='a[href="#STEP2" i],[role="tab"][href="#STEP2" i],[role="tab"][aria-controls="STEP2" i],[data-target="#STEP2" i],[data-bs-target="#STEP2" i]';
             const step2PanelSelector='[id="STEP2" i],[data-step="2" i],[data-step-panel="2" i]';
@@ -342,7 +354,7 @@ internal sealed class PortalConnector : IDisposable
             if(step2&&!isStep2Active()){step2.click();await waitForStep2(1200);}
             if(!step2Ready()){const next=step2Next();if(next)next.click();await waitForStep2();}
             if(!step2Ready())return{ok:false,status:'step2-unavailable',message:'Archers Hub Step 2 is still loading or did not expose selectable course rows.',totalCount:plan.length,selectedCount:0};
-            if(reconcile){const planned=new Set(plan.map(item=>{const row=rowForItem(item);const option=sectionOptionFor(row,item);return row&&option?courseIdOf(row)+'|'+String(option.value||'').trim():''}).filter(Boolean));for(const row of courseRows()){const checkbox=row.querySelector('input[type="checkbox"]');const section=sectionOf(row);const identity=savedIdentity(row,section);if(checkbox?.checked&&section&&knownSaved.has(identity)&&!planned.has(courseIdOf(row)+'|'+String(section.value||'').trim()))checkbox.click();}}
+            const checkedBefore=new Set(courseRows().map(row=>{const checkbox=row.querySelector('input[type="checkbox"]');const section=sectionOf(row);return checkbox?.checked&&section?(courseIdOf(row)||normalizeToken(codeOf(row)))+'|'+String(section.value||'').trim():''}).filter(Boolean));
             const results=[];
             for(const item of plan){
               const courseId=String(item?.courseCreationId||'').trim();
@@ -353,22 +365,35 @@ internal sealed class PortalConnector : IDisposable
               const section=sectionOf(row);
               const option=sectionOptionFor(row,item);
               if(!section||!option){results.push({code:item?.code||codeOf(row),section:item?.section||'',status:'section-not-listed'});continue;}
-              if(!checkbox.checked)checkbox.click();
-              section.value=String(option.value||'').trim();
-              section.dispatchEvent(new Event('change',{bubbles:true}));
+              // Set the requested section before checking the row. The live
+              // page uses the section change to bind the row's hidden IDs;
+              // checking first can leave Save & Next with the old section.
+              const optionValue=String(option.value||'').trim();
+              if(String(section.value||'').trim()!==optionValue){section.value=optionValue;section.dispatchEvent(new Event('input',{bubbles:true}));section.dispatchEvent(new Event('change',{bubbles:true}));await wait(60);}
+              const currentRow=rowForItem(item)||row;
+              const currentCheckbox=currentRow.querySelector('input[type="checkbox"]');
+              if(!currentCheckbox||currentCheckbox.disabled){results.push({code:item?.code||codeOf(row),section:item?.section||'',status:'course-not-selectable'});continue;}
+              if(!currentCheckbox.checked)currentCheckbox.click();
               results.push({code:item?.code||codeOf(row),section:item?.section||String(option.text||'').trim(),courseCreationId:courseId||courseIdOf(row),sectionCreationId:String(option.value||'').trim(),status:'selected'});
             }
+            const checkedAfter=new Set(courseRows().map(row=>{const checkbox=row.querySelector('input[type="checkbox"]');const section=sectionOf(row);return checkbox?.checked&&section?(courseIdOf(row)||normalizeToken(codeOf(row)))+'|'+String(section.value||'').trim():''}).filter(Boolean));
+            const lostChecked=[...checkedBefore].filter(identity=>!checkedAfter.has(identity));
+            if(lostChecked.length)return{ok:false,status:'selection-preservation-failed',message:'Archers Hub changed an existing checked class while preparing the incoming-term addition; Save & Next was not clicked.',results,totalCount:plan.length,selectedCount:results.filter(item=>item.status==='selected').length,preservedChecked:false};
+            const missingRequested=plan.filter(item=>{const row=rowForItem(item);const checkbox=row?.querySelector('input[type="checkbox"]');const section=sectionOf(row);const option=sectionOptionFor(row,item);return !checkbox?.checked||!section||!option||String(section.value||'').trim()!==String(option.value||'').trim();});
+            if(missingRequested.length)return{ok:false,status:'selection-failed',message:'Archers Hub did not keep every requested class checked with its requested section; Save & Next was not clicked.',results,totalCount:plan.length,selectedCount:results.filter(item=>item.status==='selected').length,preservedChecked:true};
             const failed=results.filter(item=>item.status!=='selected');
             if(failed.length){const detail=failed.map(item=>String(item.code||'course')+' '+String(item.section||'').trim()+' ['+item.status+']').join(', ');return{ok:false,status:'selection-failed',message:'Every planned course must match one selectable Archers Hub row and section before Save & Next is used. Unmatched: '+detail+'.',results,totalCount:plan.length,selectedCount:results.length-failed.length};}
-            const save=document.querySelector('#btnEnlistment');
+            const save=document.querySelector('#btnEnlistment')||document.querySelector('[data-action*="enlist" i][data-action*="save" i]')||[...document.querySelectorAll('button,input[type="button"],input[type="submit"],a[role="button"]')].find(control=>/\bsave\s*(?:&|and)\s*next\b/i.test(String(control.innerText||control.textContent||control.value||control.getAttribute('aria-label')||'')));
             if(!save||save.disabled)return{ok:false,status:'enlistment-control-unavailable',message:'Archers Hub did not expose an enabled Save & Next control.',results,totalCount:plan.length,selectedCount:results.length};
             save.click();
             const deadline=Date.now()+15000;
+            const step3TabSelector='a[href="#STEP3" i],[role="tab"][href="#STEP3" i],[role="tab"][aria-controls="#STEP3" i],[data-target="#STEP3" i],[data-bs-target="#STEP3" i],[id*="step3" i]';
+            const step3PanelSelector='[id="STEP3" i],[data-step="3" i],[data-step-number="3" i],[data-step-panel="3" i]';
+            const step3Active=()=>{const tabs=[...document.querySelectorAll(step3TabSelector)];const activeTab=tabs.find(tab=>tab.classList.contains('active')||tab.getAttribute('aria-selected')==='true'||tab.parentElement?.classList.contains('active'));const panels=[...document.querySelectorAll(step3PanelSelector)].filter(panel=>!panel.hidden&&panel.getAttribute('aria-hidden')!=='true'&&getComputedStyle(panel).display!=='none');return !!(activeTab||panels.length);};
             while(Date.now()<deadline){
-              const step3=document.querySelector('a[href="#STEP3"].active,[role="tab"][href="#STEP3"].active');
               const notices=textOf('.iziToast,.swal2-container,.alert[role="alert"]');
               if(/section capacity is full|please select|not eligible|already registered|already completed|error occurred|unable to|failed/i.test(notices))return{ok:false,status:'portal-rejected',message:notices,results,totalCount:plan.length,selectedCount:results.length};
-              if(step3)return{ok:true,status:'saved',source:'direct:/Enlistment_V2/SaveEnlistmentData',results,totalCount:plan.length,selectedCount:results.length,message:'Archers Hub accepted the selected classes through Save & Next and opened the review step.'};
+              if(step3Active())return{ok:true,status:'saved',source:'direct:/Enlistment_V2/SaveEnlistmentData',results,totalCount:plan.length,selectedCount:results.length,message:'Archers Hub accepted the selected classes through Save & Next and opened the review step.'};
               await wait(150);
             }
             return{ok:false,status:'save-timeout',message:'Save & Next was dispatched, but Archers Hub did not open the review step within 15 seconds.',results,totalCount:plan.length,selectedCount:results.length};
@@ -376,7 +401,14 @@ internal sealed class PortalConnector : IDisposable
         })()
         """;
         var script = template.Replace("__PLAN__", planJson, StringComparison.Ordinal).Replace("__RECONCILE__", reconcile ? "true" : "false", StringComparison.Ordinal).Replace("__KNOWN_SAVED__", savedKeysJson, StringComparison.Ordinal);
-        return await ExecuteJsonAsync(script);
+        var result = await ExecuteJsonAsync(script);
+        var statusText = result.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String ? status.GetString() : null;
+        if (statusText is "step2-unavailable" or "enlistment-control-unavailable")
+        {
+            await NavigateAsync(EnlistmentUrl);
+            result = await ExecuteJsonAsync(script);
+        }
+        return result;
     });
 
     private async Task EnsureSessionReadyAsync()

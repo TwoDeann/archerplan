@@ -1303,7 +1303,7 @@ if (window.chrome?.webview) {
         saveAccountData();
         syncEnlistmentStatus();
       }
-      if (!result.ok && ["step2-unavailable", "enlistment-control-unavailable", "save-timeout", "selection-failed", "portal-rejected"].includes(result.status)) {
+      if (!result.ok && ["step2-unavailable", "enlistment-control-unavailable", "save-timeout", "selection-failed", "selection-preservation-failed", "portal-rejected"].includes(result.status)) {
         // A plan may already be sitting in Hub's Step 3 even when Step 2 is
         // unavailable or still transitioning. Read the review step before
         // reporting that synchronization is unavailable.
@@ -1392,13 +1392,15 @@ async function autoEnlistTick() {
   const end = parsePhilippineDate(storageGet(accountStorageKey("windowEnd"), $("#windowEnd")?.value));
   if (!Number.isFinite(start)) { updateAutoEnlistUi("window-closed", "Set a Philippine-time enlistment start date"); return; }
   if (Date.now() < start) { $("#windowStatus").textContent = "Awaiting countdown"; updateAutoEnlistUi("countdown", `Opens ${new Date(start).toLocaleString("en-PH", { timeZone: "Asia/Manila" })}`); return; }
-  if (Number.isFinite(end) && Date.now() > end) { $("#windowStatus").textContent = "Window ended"; updateAutoEnlistUi("window-closed", "The enlistment window has ended"); return; }
   try {
     const response = await fetch("/api/dlsu/status?open=1", { cache: "no-store" });
     const status = await response.json();
-    $("#windowStatus").textContent = status.available ? "Portal window active" : "Awaiting incoming window";
+    $("#windowStatus").textContent = status.available ? "Portal window active" : (Number.isFinite(end) && Date.now() > end ? "Window ended" : "Awaiting incoming window");
+    // The portal is authoritative once the manual start has been reached. A
+    // stale manual end date must not prevent a live Archers Hub window from
+    // accepting the prepared addition.
     if (status.available) await submitEnlistment(true);
-    else updateAutoEnlistUi("window-closed", status.message);
+    else updateAutoEnlistUi("window-closed", Number.isFinite(end) && Date.now() > end ? "The enlistment window has ended" : status.message);
   } catch { updateAutoEnlistUi("offline", "Waiting for Archers Hub"); }
 }
 

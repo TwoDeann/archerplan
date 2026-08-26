@@ -33,7 +33,9 @@ assert.match(form, /final-submit-blocked/);
 assert.match(portal, /SyncEnlistmentStatusAsync/);
 assert.match(portal, /GetEnlistmentApprovalStatus/);
 assert.match(portal, /const reconcile=__RECONCILE__/);
-assert.match(submitter, /if\(reconcile\)/);
+assert.match(submitter, /checkedBefore/);
+assert.match(submitter, /selection-preservation-failed/);
+assert.doesNotMatch(submitter, /if\(reconcile\).*checkbox\.click\(\)/s);
 assert.doesNotMatch(submitter, /btnConfirmEnlistment/);
 assert.match(docs, /Saved-status reconciliation/);
 
