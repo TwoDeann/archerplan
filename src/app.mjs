@@ -68,6 +68,7 @@ let flowchartModel = { source: "", courses: [], dependencyCount: 0, hardCount: 0
 let curriculumSummary = { required: 0, earned: 0, currentTermUnits: 0, completedTerms: 0 };
 let autoEnlistEnabled = false;
 let autoEnlistInFlight = false;
+let autoEnlistStatusInFlight = false;
 let autoEnlistCompletedFingerprint = "";
 let preparedPlanFingerprint = "";
 let autoEnlistLastCheck = 0;
@@ -1382,7 +1383,7 @@ async function submitEnlistment(automatic = false) {
 }
 
 async function autoEnlistTick() {
-  if (!autoEnlistEnabled || autoEnlistInFlight || !activeAccount) return;
+  if (!autoEnlistEnabled || autoEnlistInFlight || autoEnlistStatusInFlight || !activeAccount) return;
   const fingerprint = planFingerprint();
   if (!fingerprint || fingerprint === autoEnlistCompletedFingerprint) { updateAutoEnlistUi(); return; }
   if (preparedPlanFingerprint !== fingerprint) preparedPlanFingerprint = fingerprint;
@@ -1392,6 +1393,7 @@ async function autoEnlistTick() {
   const end = parsePhilippineDate(storageGet(accountStorageKey("windowEnd"), $("#windowEnd")?.value));
   if (!Number.isFinite(start)) { updateAutoEnlistUi("window-closed", "Set a Philippine-time enlistment start date"); return; }
   if (Date.now() < start) { $("#windowStatus").textContent = "Awaiting countdown"; updateAutoEnlistUi("countdown", `Opens ${new Date(start).toLocaleString("en-PH", { timeZone: "Asia/Manila" })}`); return; }
+  autoEnlistStatusInFlight = true;
   try {
     const response = await fetch("/api/dlsu/status?open=1", { cache: "no-store" });
     const status = await response.json();
@@ -1402,6 +1404,7 @@ async function autoEnlistTick() {
     if (status.available) await submitEnlistment(true);
     else updateAutoEnlistUi("window-closed", Number.isFinite(end) && Date.now() > end ? "The enlistment window has ended" : status.message);
   } catch { updateAutoEnlistUi("offline", "Waiting for Archers Hub"); }
+  finally { autoEnlistStatusInFlight = false; }
 }
 
 function refreshSources() {

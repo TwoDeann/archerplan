@@ -197,7 +197,7 @@ internal sealed class PortalConnector : IDisposable
           }catch(error){return{ok:false,status:'request-failed',message:String(error?.message||error),items:[],complete:false}}
         })()
         """;
-        return await ExecuteJsonAsync(template.Replace("__ACCOUNT_ID__", accountIdJson, StringComparison.Ordinal));
+        return await ExecuteJsonAsync(template.Replace("__ACCOUNT_ID__", accountIdJson, StringComparison.Ordinal), 50000);
     });
 
     public Task<JsonElement> SyncCurriculumAsync() => RunSerializedAsync(async () =>
@@ -228,7 +228,7 @@ internal sealed class PortalConnector : IDisposable
         })()
         """;
         var script = template.Replace("__ACCOUNT_ID__", accountIdJson, StringComparison.Ordinal);
-        return await ExecuteJsonAsync(script);
+        return await ExecuteJsonAsync(script, 45000);
     });
 
     public Task<JsonElement> SearchCoursesAsync(string query, IReadOnlyCollection<string> eligibleCodes, string selectedCourseCreationId = "", bool loadMatchingDetails = false) => RunSerializedAsync(async () =>
@@ -243,7 +243,7 @@ internal sealed class PortalConnector : IDisposable
         (async()=>{
           try{
             const rawQuery={{{queryJson}}}.trim().toLowerCase(); const searchParts=rawQuery.split(/\s+/).filter(Boolean); const sectionQuery=searchParts.length>1&&/^[a-z]{1,3}\d{1,3}[a-z]{0,2}$/.test(searchParts.at(-1))?searchParts.pop():''; const query=searchParts.join(' '); const selectedId={{{selectedIdJson}}}.trim(); const loadMatchingDetails={{{loadMatchingDetailsJson}}}; const eligible=new Set({{{eligibleJson}}}.map(x=>String(x).trim().toUpperCase()).filter(Boolean));
-            const post=async(url,values={})=>{const response=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams(values).toString()});const text=await response.text();if(!response.ok)throw new Error('Archers Hub returned '+response.status);try{return JSON.parse(text)}catch{throw new Error('Archers Hub returned a sign-in page. Reconnect your account.')}};
+            const post=async(url,values={},timeoutMs=12000)=>{const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeoutMs);try{const response=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest'},body:new URLSearchParams(values).toString(),signal:controller.signal});const text=await response.text();if(!response.ok)throw new Error('Archers Hub returned '+response.status);try{return JSON.parse(text)}catch{throw new Error('Archers Hub returned a sign-in page. Reconnect your account.')}}finally{clearTimeout(timer)}};
             const pickArray=(object,keys)=>{if(Array.isArray(object))return object;for(const key of keys)if(Array.isArray(object?.[key]))return object[key];return[]};
              const cache=window.__archerplanCourseCache ||= {key:'',dropdowns:null,courses:null,normalized:null,details:{}};
              const dropdowns=cache.dropdowns || (cache.dropdowns=await post('/CourseFinder/GetAllDropDownList/'));
@@ -259,19 +259,20 @@ internal sealed class PortalConnector : IDisposable
             const matched=normalized.filter(item=>!query||item.code.toLowerCase().includes(query)||item.name.toLowerCase().includes(query)).sort((a,b)=>rank(a)-rank(b)||a.code.localeCompare(b.code));
             const suggestions=matched.slice(0,8).map(item=>({code:item.code,name:item.name,courseCreationId:String(item.courseCreationId||'')})); const exactMatches=matched.filter(item=>item.code.toLowerCase()===query); const selectedCourses=selectedId?matched.filter(item=>String(item.courseCreationId)===selectedId):(query?(exactMatches.length?exactMatches:matched):normalized);
             const detailCandidates=selectedId?selectedCourses:(loadMatchingDetails&&query?matched.slice(0,180):(query?(exactMatches.length?exactMatches:[]):[])); const detailLimited=loadMatchingDetails&&query&&matched.length>detailCandidates.length; const to24=value=>{const m=String(value).trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);if(!m)return'08:00';let h=Number(m[1])%12;if(m[3].toUpperCase()==='PM')h+=12;return String(h).padStart(2,'0')+':'+m[2]};
-            const dayMap={MONDAY:'Mon',TUESDAY:'Tue',WEDNESDAY:'Wed',THURSDAY:'Thu',FRIDAY:'Fri',SATURDAY:'Sat',SUNDAY:'Sun'}; const offerings=[];
-             for(const course of detailCandidates){const detailKey=String(course.courseCreationId||course.code);const response=cache.details[detailKey] || (cache.details[detailKey]=await post('/CourseFinder/GetCFData/',{Campusno:campusId,AcademicSession:sessionId,Courseid:course.courseCreationId}));const rows=pickArray(response,['CFData','CourseFinderData','CourseSectionData','Data','Result']);
+             const dayMap={MONDAY:'Mon',TUESDAY:'Tue',WEDNESDAY:'Wed',THURSDAY:'Thu',FRIDAY:'Fri',SATURDAY:'Sat',SUNDAY:'Sun'}; const offerings=[];let detailErrors=0;
+             const detailResults=[];let detailCursor=0;const loadDetailWorker=async()=>{while(detailCursor<detailCandidates.length){const course=detailCandidates[detailCursor++];try{const detailKey=String(course.courseCreationId||course.code);const response=cache.details[detailKey] || (cache.details[detailKey]=await post('/CourseFinder/GetCFData/',{Campusno:campusId,AcademicSession:sessionId,Courseid:course.courseCreationId}));detailResults.push({course,rows:pickArray(response,['CFData','CourseFinderData','CourseSectionData','Data','Result'])});}catch{detailErrors+=1;} } }; await Promise.all(Array.from({length:Math.min(8,detailCandidates.length)},()=>loadDetailWorker()));
+             for(const detail of detailResults){const course=detail.course;const rows=detail.rows;
               for(const row of rows){const sectionName=String(row.SECTION_NAME||row.SECTION||row.SECTION_CODE||'');const normalizedSection=sectionName.replace(/\s+/g,'').toLowerCase();const wantedSection=sectionQuery.replace(/\s+/g,'');if(sectionQuery&&normalizedSection!==wantedSection&&!normalizedSection.startsWith(wantedSection))continue;const schedule=String(row.SCHEDULE||row.SCHEDULES||row.SCHEDULE_DISPLAY||'');const meetings=[];const re=/\[\s*([A-Z]+)\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))\s*-\s*(\d{1,2}:\d{2}\s*(?:AM|PM))\s*:\s*([^\]]+)\]/gi;let match;while((match=re.exec(schedule)))meetings.push({day:dayMap[match[1].toUpperCase()]||match[1],start:to24(match[2]),end:to24(match[3]),room:match[4].replace(/^Room\s*-\s*/i,'').trim()});
                 const allOnline=meetings.length>0&&meetings.every(x=>/online/i.test(x.room));const someOnline=meetings.some(x=>/online/i.test(x.room));const capacity=Number(row.CAPACITY??row.ENROLL_CAP??row.ENROLL_CAPACITY??0);const enlisted=Number(row.ENLISTED??row.ENROLLED??0);const courseCreationId=String(row.COURSE_CREATION_ID??row.COURSE_CREATIONID??row.COURSE_CREATION_NO??row.COURSE_ID??course.courseCreationId??'');const sectionCreationId=String(row.SECTION_CREATION_ID??row.SECTION_CREATIONID??row.SECTION_CREATION_NO??row.SECTION_ID??row.SECTION_NO??'');
                 offerings.push({id:[courseCreationId,sectionCreationId,row.BATCH_CREATION_ID||''].join('-'),code:course.code,name:course.name,courseCreationId,sectionCreationId,batchCreationId:String(row.BATCH_CREATION_ID||''),section:String(row.SECTION_NAME||row.SECTION||''),professor:String(row.MAIN_TEACHER||row.TEACHER_NAME||row.TEACHER||'Faculty TBA'),credits:Number(row.CREDITS||3),subjectType:String(row.SUBJECT_TYPE||row.COURSE_TYPE||''),schedule,meetings,days:[...new Set(meetings.map(x=>x.day))],start:meetings[0]?.start||'08:00',end:meetings[0]?.end||'09:30',room:meetings.map(x=>x.room).join(' / '),modality:allOnline?'Online':someOnline?'Hybrid':'F2F',capacity,enlisted,slots:Math.max(0,capacity-enlisted),remark:String(row.SECTION_REMARK||row.REMARK||''),startDate:String(row.START_DATE||''),endDate:String(row.END_DATE||'')});
               }
             }
             // Compatibility marker retained for the normalized directory: courses=normalized; }).filter(item=>item.code);
-            const courses=(query?matched:normalized).map(item=>({code:item.code,name:item.name,courseCreationId:String(item.courseCreationId||'')})); return {ok:true,live:true,source:'direct:/CourseFinder/GetCourseList + /CourseFinder/GetCFData',campus:{id:campusId,name:campus.CAMPUSNAME||campus.CAMPUS_NAME},term:{id:sessionId,name:session.ACADEMIC_SESSION_NAME||session.SESSION_NAME},query:rawQuery,sectionQuery,totalEligible:normalized.length,courseCount:detailCandidates.length,detailLimited,courses,suggestions,offerings};
+            const courses=(query?matched:normalized).map(item=>({code:item.code,name:item.name,courseCreationId:String(item.courseCreationId||'')})); return {ok:true,live:true,source:'direct:/CourseFinder/GetCourseList + /CourseFinder/GetCFData',campus:{id:campusId,name:campus.CAMPUSNAME||campus.CAMPUS_NAME},term:{id:sessionId,name:session.ACADEMIC_SESSION_NAME||session.SESSION_NAME},query:rawQuery,sectionQuery,totalEligible:normalized.length,courseCount:detailCandidates.length,detailLimited,detailErrors,courses,suggestions,offerings};
           }catch(error){return {ok:false,status:'request-failed',message:String(error?.message||error)}}
         })()
         """;
-        return await ExecuteJsonAsync(script);
+        return await ExecuteJsonAsync(script, 60000);
     });
 
     public Task<JsonElement> GetEnlistmentAvailabilityAsync(bool openEnlistment = false) => RunSerializedAsync(async () =>
@@ -285,7 +286,7 @@ internal sealed class PortalConnector : IDisposable
         const string script = """
         (async()=>{const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));const read=()=>{const text=document.body?.innerText||'';const unavailable=/Enlistment Activity is currently not available|enlistment period (?:is )?(?:closed|not available)|not yet available/i.test(text);const save=document.querySelector('#btnEnlistment');const confirm=document.querySelector('#btnConfirmEnlistment');const rows=[...document.querySelectorAll('tr')].filter(row=>row.querySelector('input[type="checkbox"]')&&row.querySelector('select[name="ddlSection" i],select[id*="Section" i],select[name*="Section" i]'));const selectable=rows.length>0||!!document.querySelector('input[id^="hdnCourseCreationId" i],input[id^="hdnRestudyCourseCreationId" i],input[name*="CourseCreation" i]');const enabled=!!((save&&!save.disabled)||selectable);return{unavailable,save,confirm,selectable,enabled,rows:rows.length,textReady:!!text.trim()};};let state=read();const deadline=Date.now()+5000;while(!state.unavailable&&!state.enabled&&Date.now()<deadline){await wait(100);state=read();}return{available:!state.unavailable&&state.enabled,connected:true,source:'direct:Enlistment_V2/Index/2',status:!state.unavailable&&state.enabled?'window-open':'window-closed',message:!state.unavailable&&state.enabled?'Your Archers Hub enlistment window is active.':'Waiting for your Archers Hub enlistment window.',detected:true,timezone:'Asia/Manila',controls:{save:!!state.save,confirm:!!state.confirm,selectable:state.selectable,rows:state.rows}}})()
         """;
-        var result = await ExecuteJsonAsync(script);
+        var result = await ExecuteJsonAsync(script, 15000);
         var unavailable = !result.TryGetProperty("available", out var available) || available.ValueKind != JsonValueKind.True;
         // A page loaded before the window opened can keep its closed-state DOM.
         // Refresh only the stale closed page, and rate-limit the refresh so the
@@ -294,7 +295,7 @@ internal sealed class PortalConnector : IDisposable
         {
             _lastEnlistmentAvailabilityRefresh = DateTimeOffset.UtcNow;
             await NavigateAsync(EnlistmentUrl);
-            result = await ExecuteJsonAsync(script);
+            result = await ExecuteJsonAsync(script, 15000);
         }
         return result;
     });
@@ -349,7 +350,7 @@ internal sealed class PortalConnector : IDisposable
             const isStep2Active=()=>{const tab=document.querySelector(step2TabSelector);const panel=document.querySelector(step2PanelSelector);if(tab)return tab.classList.contains('active')||tab.getAttribute('aria-selected')==='true'||tab.parentElement?.classList.contains('active');return !!(panel&&!panel.hidden&&panel.getAttribute('aria-hidden')!=='true'&&step2Ready())};
             const step2NextSelector='button:not([disabled]),input[type="button"]:not([disabled]),input[type="submit"]:not([disabled]),a[role="button"]';
             const step2Next=()=>[...document.querySelectorAll(step2NextSelector)].find(control=>{const label=String(control.innerText||control.textContent||control.value||control.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim();return /\b(next|continue)\b/i.test(label)&&!/(final|confirm|submit|save)/i.test(label);});
-            const waitForStep2=async(maxWait=30000)=>{const deadline=Date.now()+maxWait;while(Date.now()<deadline&&!step2Ready())await wait(100);return step2Ready();};
+            const waitForStep2=async(maxWait=12000)=>{const deadline=Date.now()+maxWait;while(Date.now()<deadline&&!step2Ready())await wait(100);return step2Ready();};
             const step2=document.querySelector(step2TabSelector);
             if(step2&&!isStep2Active()){step2.click();await waitForStep2(1200);}
             if(!step2Ready()){const next=step2Next();if(next)next.click();await waitForStep2();}
@@ -386,7 +387,7 @@ internal sealed class PortalConnector : IDisposable
             const save=document.querySelector('#btnEnlistment')||document.querySelector('[data-action*="enlist" i][data-action*="save" i]')||[...document.querySelectorAll('button,input[type="button"],input[type="submit"],a[role="button"]')].find(control=>/\bsave\s*(?:&|and)\s*next\b/i.test(String(control.innerText||control.textContent||control.value||control.getAttribute('aria-label')||'')));
             if(!save||save.disabled)return{ok:false,status:'enlistment-control-unavailable',message:'Archers Hub did not expose an enabled Save & Next control.',results,totalCount:plan.length,selectedCount:results.length};
             save.click();
-            const deadline=Date.now()+15000;
+            const deadline=Date.now()+10000;
             const step3TabSelector='a[href="#STEP3" i],[role="tab"][href="#STEP3" i],[role="tab"][aria-controls="#STEP3" i],[data-target="#STEP3" i],[data-bs-target="#STEP3" i],[id*="step3" i]';
             const step3PanelSelector='[id="STEP3" i],[data-step="3" i],[data-step-number="3" i],[data-step-panel="3" i]';
             const step3Active=()=>{const tabs=[...document.querySelectorAll(step3TabSelector)];const activeTab=tabs.find(tab=>tab.classList.contains('active')||tab.getAttribute('aria-selected')==='true'||tab.parentElement?.classList.contains('active'));const panels=[...document.querySelectorAll(step3PanelSelector)].filter(panel=>!panel.hidden&&panel.getAttribute('aria-hidden')!=='true'&&getComputedStyle(panel).display!=='none');return !!(activeTab||panels.length);};
@@ -396,17 +397,17 @@ internal sealed class PortalConnector : IDisposable
               if(step3Active())return{ok:true,status:'saved',source:'direct:/Enlistment_V2/SaveEnlistmentData',results,totalCount:plan.length,selectedCount:results.length,message:'Archers Hub accepted the selected classes through Save & Next and opened the review step.'};
               await wait(150);
             }
-            return{ok:false,status:'save-timeout',message:'Save & Next was dispatched, but Archers Hub did not open the review step within 15 seconds.',results,totalCount:plan.length,selectedCount:results.length};
+            return{ok:false,status:'save-timeout',message:'Save & Next was dispatched, but Archers Hub did not open the review step within 10 seconds.',results,totalCount:plan.length,selectedCount:results.length};
           }catch(error){return{ok:false,status:'request-failed',message:String(error?.message||error)}}
         })()
         """;
         var script = template.Replace("__PLAN__", planJson, StringComparison.Ordinal).Replace("__RECONCILE__", reconcile ? "true" : "false", StringComparison.Ordinal).Replace("__KNOWN_SAVED__", savedKeysJson, StringComparison.Ordinal);
-        var result = await ExecuteJsonAsync(script);
+        var result = await ExecuteJsonAsync(script, 50000);
         var statusText = result.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String ? status.GetString() : null;
         if (statusText is "step2-unavailable" or "enlistment-control-unavailable")
         {
             await NavigateAsync(EnlistmentUrl);
-            result = await ExecuteJsonAsync(script);
+            result = await ExecuteJsonAsync(script, 50000);
         }
         return result;
     });
@@ -525,7 +526,7 @@ internal sealed class PortalConnector : IDisposable
         const string script="""
         (()=>{const host=location.hostname.toLowerCase(),path=location.pathname.toLowerCase(),text=document.body?.innerText||'';const headerText=[...document.querySelectorAll('header,.navbar,.topbar,.user-info,.dropdown-user')].map(x=>x.innerText).join(' ').replace(/\s+/g,' ');const id=(headerText.match(/\b\d{7,9}\b/)||text.match(/\b\d{7,9}\b/)||[])[0]||'';const hasLoginForm=!!document.querySelector('input[type="password"],form[action*="Login" i],form[action*="SignIn" i]');const authControl=!!document.querySelector('a[href*="Logout" i],a[href*="Profile" i],.user-name,.username,.profile-name,.dropdown-user');const signedIn=host==='archershub.dlsu.edu.ph'&&!/login|signin|account/.test(path)&&!hasLoginForm&&(/Student Dashboard|Course Finder|Curriculum Progression|Enlistment|Registered Courses/i.test(text)||authControl||!!id);const headerName=(headerText.match(/([A-Z][A-Z .,'-]{3,})\s+\d{7,9}/)||[])[1]||'';const candidates=[...document.querySelectorAll('.user-name,.username,.profile-name,.dropdown-user .dropdown-toggle')].map(x=>String(x.textContent||'').trim()).filter(x=>x&&x.length<80&&/[A-Za-z]{2}/.test(x));const name=(headerName.trim()||candidates[0]||'').replace(/^DLSU\s+/i,'').trim();return{connected:signedIn,account:{id:id||'dlsu-student',name:name||'DLSU Student'},url:location.href}})()
         """;
-        var result=await ExecuteJsonAsync(script); var connected=result.TryGetProperty("connected",out var value)&&value.ValueKind==JsonValueKind.True;
+        var result=await ExecuteJsonAsync(script, 15000); var connected=result.TryGetProperty("connected",out var value)&&value.ValueKind==JsonValueKind.True;
         if (!connected && !allowDisconnect && _connected)
         {
             return JsonSerializer.SerializeToElement(new { connected = true, account = new { id = _accountId, name = _accountName, profileKey = _profileName }, stable = true });
@@ -537,7 +538,7 @@ internal sealed class PortalConnector : IDisposable
         if (publish) SessionChanged?.Invoke(state); return state;
     }
 
-    private async Task<JsonElement> ExecuteJsonAsync(string script)
+    private async Task<JsonElement> ExecuteJsonAsync(string script, int timeoutMs = 30000)
     {
         if(_view?.CoreWebView2 is null)return Error("Archers Hub connection is unavailable.","connection-unavailable");
         var requestId = Guid.NewGuid().ToString("N");
@@ -550,7 +551,7 @@ internal sealed class PortalConnector : IDisposable
         try
         {
             await _view.CoreWebView2.ExecuteScriptAsync(wrapped);
-            var finished = await Task.WhenAny(completion.Task, Task.Delay(30000));
+            var finished = await Task.WhenAny(completion.Task, Task.Delay(timeoutMs));
             if (finished != completion.Task) return Error("Archers Hub did not finish the data request in time.", "request-timeout");
             return await completion.Task;
         }

@@ -11,7 +11,8 @@ const [app, portal, form] = await Promise.all([
 assert.match(portal, /ConcurrentDictionary<string, TaskCompletionSource<JsonElement>>/);
 assert.match(portal, /window\.chrome\.webview\.postMessage\(\{__archerPlanAsyncResult:true/);
 assert.match(portal, /HandlePortalWebMessage/);
-assert.match(portal, /Task\.WhenAny\(completion\.Task, Task\.Delay\(30000\)\)/);
+assert.match(portal, /private async Task<JsonElement> ExecuteJsonAsync\(string script, int timeoutMs = 30000\)/);
+assert.match(portal, /Task\.WhenAny\(completion\.Task, Task\.Delay\(timeoutMs\)\)/);
 assert.match(portal, /NewWindowRequested/);
 assert.match(portal, /StartSignInWatch/);
 assert.match(portal, /WatchForAuthenticatedSessionAsync/);

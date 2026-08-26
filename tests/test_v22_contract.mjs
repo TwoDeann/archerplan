@@ -17,7 +17,7 @@ assert.match(form, /m\.Msg == Program\.ShowExistingMessage/);
 assert.match(form, /for \(var port = 4173; port <= 4183; port\+\+\)/);
 assert.match(form, /_listener\?\.Close\(\)/);
 assert.match(packaging, /PublishTrimmed=false/);
-assert.match(launcher, /ArcherPlan-0\.19\.20-win-x64\.exe/);
+assert.match(launcher, /ArcherPlan-0\.19\.21-win-x64\.exe/);
 assert.match(docs, /without \.NET trimming/);
 
 console.log("PASS: ArcherPlan v0.19.5 duplicate-launch, port-lock, and WinForms teardown regression contract");

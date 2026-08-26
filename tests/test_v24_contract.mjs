@@ -12,7 +12,7 @@ assert.match(submitter, /input\[id\^=\"hdnCourseCreationId\" i\]/);
 assert.match(submitter, /sectionSelector/);
 assert.match(submitter, /select\[name=\"ddlSection\" i\]/);
 assert.match(submitter, /step2NextSelector/);
-assert.match(submitter, /waitForStep2=async\(maxWait=30000\)/);
+assert.match(submitter, /waitForStep2=async\(maxWait=12000\)/);
 assert.match(submitter, /document\.querySelector\('#btnEnlistment'\)/);
 assert.match(submitter, /status:'saved'/);
 assert.match(submitter, /Save & Next/);

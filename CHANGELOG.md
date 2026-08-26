@@ -120,3 +120,9 @@
 - Deduplicates catalog records and persisted meeting occurrences, remapping older class IDs so duplicate rows cannot create self-conflicts.
 - Keeps existing saved classes intact while adding the newly selected class after Save & Next.
 - Adds a regression clone case with duplicate status rows and verifies the class count and no-self-conflict path.
+## 0.19.21 — resilient auto-enlist requests and bounded Course Finder loading
+
+- Raised the native WebView2 script budget for Save & Next and Step 3 status sync so slow Archers Hub responses no longer surface the generic 30-second timeout during a valid enlistment flow.
+- Shortened the internal Step 2 and Save & Next waits to return a structured status before the native request budget expires.
+- Added bounded eight-worker loading for matching Course Finder details, per-request cancellation, and a `detailErrors` count so broad GE searches remain responsive and return partial live data instead of hanging the app.
+- Prevented overlapping enlistment-window status polls from queueing behind one another while auto-enlist is armed.
