@@ -42,6 +42,14 @@ POST /Enlistment_V2/SaveEnlistmentData/
 
 with the command `INSERT_UPDATE_STUDENT_ENLISTMENT` and `IS_FINAL_CONFIRM: 0`. A successful response moves the page to Step 3/review. The portal also exposes a separate `button#btnConfirmEnlistment` / “Final Submit” path that sends `IS_FINAL_CONFIRM: 1`; ArcherPlan's automatic plan path does not call that control.
 
+## Countdown gate and Step 2 transition
+
+The desktop status endpoint accepts two modes. The default `/api/dlsu/status` mode checks the signed-in session without navigating to Enlistment V2, so background refreshes cannot open the enlistment page early. The automatic watcher compares the configured start and end values as Philippine time and calls `/api/dlsu/status?open=1` only after the start countdown reaches zero. That explicit request opens `Enlistment_V2/Index/2` and waits for the page to expose its controls.
+
+Before selecting a planned class, the connector detects the active Step 2 tab and clicks the `#STEP2` tab when the page has opened on another step. It waits for the Step 2 course rows, maps all planned course/section pairs, and then clicks only `#btnEnlistment`. The returned `totalCount` and `selectedCount` values drive ArcherPlan's `X/X classes saved through Archers Hub Save & Next` notification.
+
+Course Finder searches accept an optional section token after the course query, for example `GEMATMW Y02`. The course token selects the matching Course Finder record and the section token filters its returned section rows against the portal's section label.
+
 ## ArcherPlan implementation
 
 `ArcherPlan.Desktop/PortalConnector.cs` now:
