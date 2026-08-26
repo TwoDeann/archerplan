@@ -4,6 +4,7 @@
 
 - Advances through the enrollment flow's non-final Step 1/Next transition when Step 2 rows are not immediately rendered.
 - Re-queries the Step 3/review panel after tab activation and waits briefly for dynamically rendered saved classes.
+- Retries read-only Step 3 status sync after a Step 2 transition/control timeout so saved classes can still reconcile.
 - Keeps saved-status sync read-only and preserves the never-click-Final-Submit invariant.
 
 ## 0.19.9 — Step 3 saved-status reconciliation
