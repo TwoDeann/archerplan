@@ -30,6 +30,14 @@ const staleIdentifierPlan = [
   { code: 'GEMATMW', courseCreationId: 'stale-course-id', section: 'Y02', sectionCreationId: 'stale-section-id' },
 ];
 const expectedSelections = plan.map(({ courseCreationId, sectionCreationId }) => ({ courseCreationId, sectionCreationId }));
+const savedStatusItems = [
+  ['CCINFORM', 'S40G', 'course-ccinform', 'section-s40g'],
+  ['CSALGCM', 'S01', 'course-csalgcm', 'section-s01'],
+  ['GEETHIC', 'Y02', 'course-geethic', 'section-y02'],
+  ['GERIZAL', 'Z20', 'course-gerizal', 'section-z20'],
+  ['GEWORLD', 'Y09', 'course-geworld', 'section-y09'],
+  ['LCASEAN', 'Y03', 'course-lcasean', 'section-y03'],
+].map(([code, section, courseCreationId, sectionCreationId]) => ({ COURSE_CREATION_ID: courseCreationId, SECTION_CREATION_ID: sectionCreationId, COURSE_CODE: code, COURSE_NAME: code, SECTION_NAME: section, MAIN_TEACHER: 'FACULTY TBA', CREDITS: 3, MEETINGS: [{ day: 'Mon', start: '11:00', end: '12:30', room: 'Online' }] }));
 const productionSubmitScript = (reconcile, selectedPlan = plan) => connectorSource
   .slice(scriptStart, scriptEnd)
   .replace('__PLAN__', JSON.stringify(selectedPlan))
@@ -77,7 +85,7 @@ const clonePage = (mode) => `<!doctype html>
       </tbody></table>
       <button id="btnEnlistment" type="button">Save &amp; Next</button>
     </section>
-    <section id="STEP3"><h2>Review</h2><table><tbody><tr data-course-creation-id="course-ccapdev" data-section-creation-id="section-s01" data-course-code="CCAPDEV" data-section="S01"><td>CCAPDEV</td><td>S01</td><td>Saved &amp; Nexted</td></tr></tbody></table></section>
+    <section id="STEP3"><h2>Review</h2><table><tbody>${savedStatusItems.map(item => `<tr data-course-creation-id="${item.COURSE_CREATION_ID}" data-section-creation-id="${item.SECTION_CREATION_ID}" data-course-code="${item.COURSE_CODE}" data-section="${item.SECTION_NAME}"><td>${item.COURSE_CODE}</td><td>${item.SECTION_NAME}</td><td>Saved &amp; Nexted</td></tr>`).join('')}</tbody></table></section>
     <pre id="syncResult"></pre>
   <pre id="cloneResult"></pre>
   </main>
@@ -125,7 +133,7 @@ const clonePage = (mode) => `<!doctype html>
       }
     }
   </script>
-  <script>Promise.resolve(${productionSyncScript.replaceAll('</script', '<\\/script')}).then(value => { document.querySelector('#syncResult').textContent = JSON.stringify(value); document.querySelector('#syncResult').dataset.itemCount = String(value.items?.length || 0); });</script>
+  <script>Promise.resolve(${productionSyncScript.replaceAll('</script', '<\\/script')}).then(value => { document.querySelector('#syncResult').textContent = JSON.stringify(value); document.querySelector('#syncResult').dataset.itemCount = String(value.items?.length || 0); document.querySelector('#syncResult').dataset.reviewCount = String(value.sourceCounts?.review || 0); });</script>
   <script>${productionSubmitScript(mode.includes('reconcile'), mode.includes('stale-identifiers') ? staleIdentifierPlan : plan).replaceAll('</script', '<\\/script')}</script>
 </body></html>`;
 
@@ -168,7 +176,7 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === '/Enlistment_V2/GetEnlistmentApprovalStatus/' && req.method === 'POST') {
     state.statusRequests += 1;
-    json(res, 200, { CourseSelectionList: [{ COURSE_CREATION_ID: 'course-gematmw', SECTION_CREATION_ID: 'section-y02', COURSE_CODE: 'GEMATMW', COURSE_NAME: 'Mathematics in the Modern World', SECTION_NAME: 'Y02', MAIN_TEACHER: 'PASCUAL, RONALD MAGANDA', CREDITS: 3, MEETINGS: [{ day: 'Tue', start: '11:00', end: '12:30', room: 'G206' }, { day: 'Thu', start: '11:00', end: '12:30', room: 'G206' }] }, { COURSE_CREATION_ID: 'stale-course-gematmw', SECTION_CREATION_ID: 'stale-section-y02', COURSE_CODE: 'GEMATMW', COURSE_NAME: 'Mathematics in the Modern World', SECTION_NAME: 'Y02', MAIN_TEACHER: 'PASCUAL, RONALD MAGANDA', CREDITS: 3, MEETINGS: [{ day: 'Tue', start: '11:00', end: '12:30', room: 'G206' }, { day: 'Thu', start: '11:00', end: '12:30', room: 'G206' }] }] });
+    json(res, 200, { CourseSelectionList: savedStatusItems });
     return;
   }
   res.writeHead(404); res.end('not found');
@@ -247,9 +255,12 @@ try {
     assert.match(chromeRun.stdout, /"status": "saved"/);
     assert.match(chromeRun.stdout, /"step2Active": true/);
     assert.match(chromeRun.stdout, /"status":"synced"/);
-    assert.match(chromeRun.stdout, /course-ccapdev-section-s01/);
+    assert.match(chromeRun.stdout, /course-ccinform-section-s40g/);
   }
-  assert.match(preservedRun.stdout, /data-item-count="2"/);
+  assert.match(preservedRun.stdout, /data-item-count="6"/);
+  assert.match(preservedRun.stdout, /data-review-count="6"/);
+  console.log('SYNCED_CLASS_COUNT=6');
+  console.log('REVIEW_ROWS_SYNCED=6');
   assert.deepEqual(state.submissions[0].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
   assert.deepEqual(state.submissions[1], expectedSelections);
   assert.deepEqual(state.submissions[2].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
