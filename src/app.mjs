@@ -66,9 +66,12 @@ let curriculumSummary = { required: 0, earned: 0, currentTermUnits: 0, completed
 let autoEnlistEnabled = false;
 let autoEnlistInFlight = false;
 let autoEnlistCompletedFingerprint = "";
+let preparedPlanFingerprint = "";
 let autoEnlistLastCheck = 0;
 let enlistmentStatusSynced = false;
 let enlistmentStatusSyncInFlight = false;
+let enlistmentSyncRetryTimer = null;
+let enlistmentSyncRetryCount = 0;
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -920,10 +923,21 @@ function showToast(message, kind = "") {
 
 function openPlanModal() {
   const unique = [...new Set(planOccurrences.map((event) => event.classId))].map(cloneClass);
+  preparedPlanFingerprint = planFingerprint();
   $("#modalSummary").innerHTML = unique.length ? unique.map((item) => `<div class="modal-course"><strong>${item.code} · ${item.section}</strong><span>${item.days.join(" · ")} · ${formatTime(item.start)}</span></div>`).join("") : `<div class="empty-state"><strong>Your calendar is empty</strong><span>Search Archers Hub and drag an incoming-term section into the calendar.</span></div>`;
   $("#confirmSubmission").checked = false;
   $("#submitEnlistmentButton").disabled = true;
   $("#planModalBackdrop").classList.remove("hidden");
+}
+
+function prepareSaveAndNext() {
+  preparedPlanFingerprint = planFingerprint();
+  saveAccountData();
+  if (!autoEnlistEnabled) { openPlanModal(); return; }
+  if (!plannedSections().length) { showToast("Add incoming-term sections to the calendar first.", "error"); return; }
+  if (conflictsFor(planOccurrences).size) { showToast("Resolve schedule conflicts before enlistment.", "error"); return; }
+  showToast("Plan prepared. Instant auto-enlist will submit this current schedule with Save & Next when the window opens.", "success");
+  autoEnlistTick();
 }
 
 function closePlanModal() { $("#planModalBackdrop").classList.add("hidden"); }
@@ -1053,8 +1067,16 @@ function applyEnlistmentStatus(result) {
   if (!result?.ok || result.complete !== true || !Array.isArray(result.items)) {
     setText("#submissionStatus", result?.message || "Archers Hub did not expose a complete saved-class list.");
     setText("#enlistmentSyncStatus", "Sync unavailable");
+    if (["request-timeout", "request-failed", "connection-unavailable", "initializing"].includes(result?.status) && enlistmentSyncRetryCount < 2) {
+      enlistmentSyncRetryCount += 1;
+      clearTimeout(enlistmentSyncRetryTimer);
+      enlistmentSyncRetryTimer = setTimeout(() => { enlistmentSyncRetryTimer = null; syncEnlistmentStatus({ retry: true }); }, 1500 * enlistmentSyncRetryCount);
+    }
     return;
   }
+  clearTimeout(enlistmentSyncRetryTimer);
+  enlistmentSyncRetryTimer = null;
+  enlistmentSyncRetryCount = 0;
   const savedClasses = mergeUniqueClassCatalog(result.items.map(normalizeEnlistmentClass).filter(Boolean));
   if (!savedClasses.length) {
     setText("#submissionStatus", "Archers Hub returned no saved classes; the planner was left unchanged.");
@@ -1091,10 +1113,11 @@ function applyEnlistmentStatus(result) {
   showToast(`${savedClasses.length} saved class${savedClasses.length === 1 ? "" : "es"} synced from Archers Hub.`, "success");
 }
 
-function syncEnlistmentStatus() {
+function syncEnlistmentStatus({ retry = false } = {}) {
   if (enlistmentStatusSyncInFlight) return;
+  if (!retry) { clearTimeout(enlistmentSyncRetryTimer); enlistmentSyncRetryTimer = null; enlistmentSyncRetryCount = 0; }
   enlistmentStatusSyncInFlight = true;
-  setText("#enlistmentSyncStatus", "Syncing saved classes…");
+  setText("#enlistmentSyncStatus", retry ? `Retrying saved-class sync (${enlistmentSyncRetryCount}/2)…` : "Syncing saved classes…");
   if (!sendNative("enlistment-sync")) {
     enlistmentStatusSyncInFlight = false;
     setText("#enlistmentSyncStatus", "Desktop sync required");
@@ -1179,6 +1202,11 @@ if (window.chrome?.webview) {
     if (message.type === "native-error") {
       enlistmentStatusSyncInFlight = false;
       setText("#enlistmentSyncStatus", "Sync unavailable");
+      if (enlistmentSyncRetryCount < 2) {
+        enlistmentSyncRetryCount += 1;
+        clearTimeout(enlistmentSyncRetryTimer);
+        enlistmentSyncRetryTimer = setTimeout(() => { enlistmentSyncRetryTimer = null; syncEnlistmentStatus({ retry: true }); }, 1500 * enlistmentSyncRetryCount);
+      }
       showToast(message.message || "Desktop connector error.", "error");
     }
   });
@@ -1637,7 +1665,7 @@ function initEvents() {
   $$(".filter-pill").forEach((button) => button.addEventListener("click", () => { activeFilter = button.dataset.filter; $$(".filter-pill").forEach((item) => item.classList.toggle("active", item === button)); renderClassList(); }));
   $("#resetPlanButton").addEventListener("click", () => { seedPlan(); renderCalendar(); renderClassList(); showToast("Incoming-term plan cleared.", "success"); });
   $("#syncEnlistmentButton").addEventListener("click", syncEnlistmentStatus);
-  $("#preparePlanButton").addEventListener("click", openPlanModal);
+  $("#preparePlanButton").addEventListener("click", prepareSaveAndNext);
   $("#closePlanModal").addEventListener("click", closePlanModal);
   $("#cancelModalButton").addEventListener("click", closePlanModal);
   $("#landingSignInButton").addEventListener("click", () => { $("#landingStatus").textContent = "Opening the integrated Archers Hub sign-in…"; sendNative("connect-hub", { page: "coursefinder", autoClose: true }); });

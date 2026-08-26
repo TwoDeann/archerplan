@@ -13,12 +13,12 @@ const submitter = portal.slice(portal.indexOf("public async Task<JsonElement> Su
 
 assert.match(html, /id="syncEnlistmentButton"/);
 assert.match(html, /Final Submit is never clicked/);
-assert.match(app, /function syncEnlistmentStatus\(\)/);
+assert.match(app, /function syncEnlistmentStatus\(\{ retry = false \} = \{\}\)/);
 assert.match(app, /sendNative\("enlistment-sync"\)/);
 assert.match(app, /function applyEnlistmentStatus\(result\)/);
 assert.match(app, /Archers Hub returned no saved classes; the planner was left unchanged/);
 assert.match(app, /Partial sync · planner preserved/);
-assert.match(portal, /authoritative:collectionSeen/);
+assert.match(portal, /const authoritative=/);
 assert.match(portal, /step3TabSelector/);
 assert.match(portal, /reviewItems/);
 assert.match(docs, /Step 3\/review tab/);

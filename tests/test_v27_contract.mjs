@@ -14,4 +14,4 @@ assert.match(app, /planOccurrences = dedupePlanOccurrences\(syncedClasses\.flatM
 assert.match(portal, /const identityKey=item=>/);
 assert.match(portal, /'code:'\+code\+'\|section:'\+section/);
 
-console.log("PASS: ArcherPlan v0.19.13 deduplicated saved classes, occurrences, and status rows contract");
+console.log("PASS: ArcherPlan v0.19.14 deduplicated saved classes, occurrences, and status rows contract");

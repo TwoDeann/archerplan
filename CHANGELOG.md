@@ -1,3 +1,8 @@
+## 0.19.14 — resilient status sync and prepared Save & Next
+- Adds bounded parallel approval/report reads and a longer Step 3 render window so slow Hub responses fall back cleanly instead of blocking the connector.
+- Retries transient saved-status sync failures and merges approval, report, and rendered Step 3 rows before identity deduplication.
+- Makes Prepare Save & Next capture the current plan; with Instant auto-enlist enabled, the current schedule is submitted through Save & Next when the window opens.
+
 # Changelog
 
 ## 0.19.11 — Ignore same-section meeting duplicates in conflict detection
