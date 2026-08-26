@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.7 — countdown-gated Save & Next automation and durable search state
+
+- Keeps the Archers Hub enlistment view closed until the Philippine-time countdown reaches the configured start.
+- Moves the portal to Step 2, maps each planned course and section, and uses Save & Next with an `X/X classes saved` result.
+- Adds course-plus-section search such as `GEMATMW Y02` and makes section matching work in the Course Finder suggestions and cards.
+- Hardens per-account persistence with safe storage reads/writes, saved window dates, occurrence restoration, and shutdown/visibility flushes.
+
 ## 0.19.6 — guarded Save & Next plan submission
 
 - Mapped planned course/section pairs to Archers Hub's live row controls using course and section creation IDs.

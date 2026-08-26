@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 const domainUrl = process.env.DOMAIN_PATH ? pathToFileURL(process.env.DOMAIN_PATH) : new URL("../src/domain.mjs", import.meta.url);
-const { conflictsFor, countConflicts, formatTime, minutesFromTime, normalizeTime, overlaps } = await import(domainUrl.href);
+const { classMatches, conflictsFor, countConflicts, formatTime, minutesFromTime, normalizeTime, overlaps, parseCourseSearchQuery } = await import(domainUrl.href);
 
 const base = { id: "base", day: "Mon", start: "08:30", end: "10:00" };
 const adjacent = { id: "adjacent", day: "Mon", start: "10:30", end: "11:00" };
@@ -22,4 +22,7 @@ if (typeof conflictsFor === "function") {
   assert.equal(ids.has("overlap"), true);
   assert.equal(ids.has("adjacent"), false);
 }
+assert.deepEqual(parseCourseSearchQuery("GEMATMW Y02"), { raw: "GEMATMW Y02", courseQuery: "gematmw", sectionQuery: "y02" });
+assert.equal(classMatches({ code: "GEMATMW", name: "Mathematics", professor: "Faculty TBA", modality: "Online", section: "Y02", days: ["Tue"] }, "GEMATMW Y02"), true);
+assert.equal(classMatches({ code: "GEMATMW", name: "Mathematics", professor: "Faculty TBA", modality: "Online", section: "Y03", days: ["Tue"] }, "GEMATMW Y02"), false);
 console.log("PASS: domain time formatting and conflict detection");

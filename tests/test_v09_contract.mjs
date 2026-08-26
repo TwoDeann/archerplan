@@ -32,7 +32,7 @@ assert.match(app, /setInterval\(autoEnlistTick, 750\)/);
 assert.match(app, /sendNative\("enlistment-submit", \{ plan, automatic, finalize: false \}\)/);
 assert.match(app, /summaryRemainingUnits/);
 assert.match(app, /flowchartCodes/);
-assert.match(app, /setSidebarCollapsed\(localStorage\.getItem\("archerplan\.sidebarCollapsed"\) !== "0"\)/);
+assert.match(app, /setSidebarCollapsed\(storageGet\("archerplan\.sidebarCollapsed"\) !== "0"\)/);
 
 assert.match(css, /auto-enlist-toggle/);
 assert.match(css, /avatar-menu \.chevron[\s\S]*rotate\(45deg\)/);

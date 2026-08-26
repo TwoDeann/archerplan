@@ -310,9 +310,10 @@ public sealed class Form1 : Form
         }
         if (path.Equals("/api/dlsu/status", StringComparison.OrdinalIgnoreCase))
         {
+            var openEnlistment = context.Request.QueryString["open"] is "1" or "true";
             var status = await InvokeOnUiAsync(async () => _portal is null
                 ? JsonSerializer.SerializeToElement(new { available = false, connected = false, source = "DLSU Archers Hub", status = "connector-unavailable", message = "Desktop connector unavailable", timezone = "Asia/Manila" })
-                : await _portal.GetEnlistmentAvailabilityAsync());
+                : await _portal.GetEnlistmentAvailabilityAsync(openEnlistment));
             await WriteJsonAsync(context, status);
             return;
         }

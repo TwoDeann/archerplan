@@ -1,4 +1,4 @@
-import { classMatches, conflictsFor, countConflicts, formatTime, meetingModality, meetingOccurrences, minutesFromTime } from "./domain.mjs";
+import { classMatches, conflictsFor, countConflicts, formatTime, meetingModality, meetingOccurrences, minutesFromTime, parseCourseSearchQuery } from "./domain.mjs";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DAY_LABELS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
@@ -71,6 +71,10 @@ let autoEnlistLastCheck = 0;
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const setText = (selector, value) => { const node = $(selector); if (node) node.textContent = value; };
+function storageGet(key, fallback = null) { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } }
+function storageJson(key, fallback) { try { const raw = storageGet(key); if (raw === null || raw === "") return fallback; const parsed = JSON.parse(raw); return parsed ?? fallback; } catch { return fallback; } }
+function storageArray(key) { const value = storageJson(key, []); return Array.isArray(value) ? value : []; }
+function storageSet(key, value) { try { localStorage.setItem(key, String(value)); return true; } catch { return false; } }
 function hideSuggestions(selector = "#searchSuggestions") {
   const host = $(selector);
   if (!host) return;
@@ -79,7 +83,7 @@ function hideSuggestions(selector = "#searchSuggestions") {
 }
 
 try {
-  const cachedArcherEye = JSON.parse(localStorage.getItem("archerplan.archerEyeCache") || "{}");
+  const cachedArcherEye = storageJson("archerplan.archerEyeCache", {});
   Object.entries(cachedArcherEye).forEach(([name, stats]) => archerEyeByProfessor.set(name, stats));
 } catch { }
 
@@ -198,14 +202,15 @@ function classMeetings(classItem) {
 }
 
 function savedAccounts() {
-  try { return JSON.parse(localStorage.getItem("archerplan.accounts") || "[]"); } catch { return []; }
+  const accounts = storageJson("archerplan.accounts", []);
+  return Array.isArray(accounts) ? accounts : [];
 }
 
 function rememberAccount(account) {
   if (!account?.id) return;
   const profiles = savedAccounts().filter((item) => item.profileKey !== account.profileKey && item.id !== account.id);
   profiles.unshift(account);
-  localStorage.setItem("archerplan.accounts", JSON.stringify(profiles.slice(0, 8)));
+  storageSet("archerplan.accounts", JSON.stringify(profiles.slice(0, 8)));
   renderSavedAccounts();
 }
 
@@ -222,54 +227,62 @@ function renderSavedAccounts() {
 }
 
 function saveAccountData() {
-  if (!activeAccount?.id) return;
+  if (!activeAccount?.id) return false;
   const plannedIds = [...new Set(planOccurrences.map((event) => event.classId))];
   const cachedIds = [...new Set(plannedIds)];
   const plannedClasses = cachedIds.map(cloneClass).filter(Boolean);
-  localStorage.setItem(accountStorageKey("watchCourses"), JSON.stringify([...courseWatchCodes]));
-  localStorage.setItem(accountStorageKey("watchedOfferingKeys"), JSON.stringify([...watchedOfferingKeys]));
-  localStorage.setItem(accountStorageKey("watchSnapshots"), JSON.stringify(Object.fromEntries(watchedOfferingSnapshots)));
-  localStorage.setItem(accountStorageKey("watchCourseSnapshots"), JSON.stringify(Object.fromEntries(watchedCourseSnapshots)));
-  localStorage.setItem(accountStorageKey("classWatchKeys"), JSON.stringify([...classWatchKeys]));
-  localStorage.setItem(accountStorageKey("classWatchSnapshots"), JSON.stringify(Object.fromEntries(classWatchSnapshots)));
-  localStorage.setItem(accountStorageKey("courseOfferings"), JSON.stringify([...lastCourseFinderKeys]));
-  localStorage.setItem(accountStorageKey("discordWebhook"), discordWebhook);
-  localStorage.setItem(accountStorageKey("discordUserId"), discordUserId);
-  localStorage.setItem(accountStorageKey("advancedFilters"), JSON.stringify(advancedSearchFilters));
-  localStorage.setItem(accountStorageKey("advancedQuery"), advancedSearchQuery);
-  localStorage.setItem(accountStorageKey("advancedSearchWatches"), JSON.stringify(advancedSearchWatches));
-  localStorage.setItem(accountStorageKey("advancedSearchWatchSnapshots"), JSON.stringify(Object.fromEntries(advancedSearchWatchSnapshots)));
-  localStorage.setItem(accountStorageKey("autoEnlist"), JSON.stringify({ enabled: autoEnlistEnabled, completedFingerprint: autoEnlistCompletedFingerprint }));
-  localStorage.setItem(accountStorageKey("flowchartCodes"), JSON.stringify(flowchartCourseCodes));
-  localStorage.setItem(accountStorageKey("flowchartModel"), JSON.stringify(flowchartModel));
-  localStorage.setItem(accountStorageKey("plan"), JSON.stringify({ classes: plannedClasses, occurrences: planOccurrences }));
+  const values = new Map([
+    ["plan", { classes: plannedClasses, occurrences: planOccurrences }],
+    ["watchlist", [...watchlistIds]],
+    ["watchCourses", [...courseWatchCodes]],
+    ["watchedOfferingKeys", [...watchedOfferingKeys]],
+    ["watchSnapshots", Object.fromEntries(watchedOfferingSnapshots)],
+    ["watchCourseSnapshots", Object.fromEntries(watchedCourseSnapshots)],
+    ["classWatchKeys", [...classWatchKeys]],
+    ["classWatchSnapshots", Object.fromEntries(classWatchSnapshots)],
+    ["courseOfferings", [...lastCourseFinderKeys]],
+    ["discordWebhook", discordWebhook],
+    ["discordUserId", discordUserId],
+    ["advancedFilters", advancedSearchFilters],
+    ["advancedQuery", advancedSearchQuery],
+    ["advancedSearchWatches", advancedSearchWatches],
+    ["advancedSearchWatchSnapshots", Object.fromEntries(advancedSearchWatchSnapshots)],
+    ["autoEnlist", { enabled: autoEnlistEnabled, completedFingerprint: autoEnlistCompletedFingerprint }],
+    ["flowchartCodes", flowchartCourseCodes],
+    ["flowchartModel", flowchartModel],
+    ["windowStart", $("#windowStart")?.value || ""],
+    ["windowEnd", $("#windowEnd")?.value || ""]
+  ]);
+  let saved = true;
+  for (const [field, value] of values) saved = storageSet(accountStorageKey(field), typeof value === "string" ? value : JSON.stringify(value)) && saved;
+  return saved;
 }
 
 function loadAccountData(account) {
   if (activeAccount?.id && activeAccount.id !== account.id) saveAccountData();
   activeAccount = account;
-  watchlistIds = new Set(JSON.parse(localStorage.getItem(accountStorageKey("watchlist")) || "[]"));
-  courseWatchCodes = new Set(JSON.parse(localStorage.getItem(accountStorageKey("watchCourses")) || "[]").map((code) => String(code).toUpperCase()));
-  watchedOfferingKeys = new Set(JSON.parse(localStorage.getItem(accountStorageKey("watchedOfferingKeys")) || "[]"));
-  try { watchedOfferingSnapshots = new Map(Object.entries(JSON.parse(localStorage.getItem(accountStorageKey("watchSnapshots")) || "{}"))); } catch { watchedOfferingSnapshots = new Map(); }
-  try { watchedCourseSnapshots = new Map(Object.entries(JSON.parse(localStorage.getItem(accountStorageKey("watchCourseSnapshots")) || "{}"))); } catch { watchedCourseSnapshots = new Map(); }
-  classWatchKeys = new Set(JSON.parse(localStorage.getItem(accountStorageKey("classWatchKeys")) || "[]"));
-  try { classWatchSnapshots = new Map(Object.entries(JSON.parse(localStorage.getItem(accountStorageKey("classWatchSnapshots")) || "{}"))); } catch { classWatchSnapshots = new Map(); }
-  lastCourseFinderKeys = new Set(JSON.parse(localStorage.getItem(accountStorageKey("courseOfferings")) || "[]"));
-  discordWebhook = localStorage.getItem(accountStorageKey("discordWebhook")) || "";
-  discordUserId = localStorage.getItem(accountStorageKey("discordUserId")) || "";
-  try { advancedSearchFilters = { ...advancedSearchFilters, ...JSON.parse(localStorage.getItem(accountStorageKey("advancedFilters")) || "{}") }; } catch { }
-  advancedSearchQuery = localStorage.getItem(accountStorageKey("advancedQuery")) || "";
-  try { advancedSearchWatches = JSON.parse(localStorage.getItem(accountStorageKey("advancedSearchWatches")) || "[]"); } catch { advancedSearchWatches = []; }
-  try { advancedSearchWatchSnapshots = new Map(Object.entries(JSON.parse(localStorage.getItem(accountStorageKey("advancedSearchWatchSnapshots")) || "{}"))); } catch { advancedSearchWatchSnapshots = new Map(); }
-  flowchartCourseCodes = JSON.parse(localStorage.getItem(accountStorageKey("flowchartCodes")) || "[]");
-  try { flowchartModel = JSON.parse(localStorage.getItem(accountStorageKey("flowchartModel")) || "{}") || {}; } catch { flowchartModel = {}; }
+  watchlistIds = new Set(storageArray(accountStorageKey("watchlist")));
+  courseWatchCodes = new Set(storageArray(accountStorageKey("watchCourses")).map((code) => String(code).toUpperCase()));
+  watchedOfferingKeys = new Set(storageArray(accountStorageKey("watchedOfferingKeys")));
+  watchedOfferingSnapshots = new Map(Object.entries(storageJson(accountStorageKey("watchSnapshots"), {})));
+  watchedCourseSnapshots = new Map(Object.entries(storageJson(accountStorageKey("watchCourseSnapshots"), {})));
+  classWatchKeys = new Set(storageArray(accountStorageKey("classWatchKeys")));
+  classWatchSnapshots = new Map(Object.entries(storageJson(accountStorageKey("classWatchSnapshots"), {})));
+  lastCourseFinderKeys = new Set(storageArray(accountStorageKey("courseOfferings")));
+  discordWebhook = storageGet(accountStorageKey("discordWebhook"), "") || "";
+  discordUserId = storageGet(accountStorageKey("discordUserId"), "") || "";
+  advancedSearchFilters = { ...advancedSearchFilters, ...storageJson(accountStorageKey("advancedFilters"), {}) };
+  advancedSearchQuery = storageGet(accountStorageKey("advancedQuery"), "") || "";
+  advancedSearchWatches = storageArray(accountStorageKey("advancedSearchWatches"));
+  advancedSearchWatchSnapshots = new Map(Object.entries(storageJson(accountStorageKey("advancedSearchWatchSnapshots"), {})));
+  flowchartCourseCodes = storageArray(accountStorageKey("flowchartCodes"));
+  flowchartModel = storageJson(accountStorageKey("flowchartModel"), {}) || {};
   flowchartModel = { source: "", courses: [], dependencyCount: 0, hardCount: 0, softCount: 0, corequisiteCount: 0, confidence: 0, warnings: [], ...flowchartModel };
   let autoSettings = {};
-  try { autoSettings = JSON.parse(localStorage.getItem(accountStorageKey("autoEnlist")) || "{}"); } catch { }
+  autoSettings = storageJson(accountStorageKey("autoEnlist"), {});
   autoEnlistEnabled = autoSettings.enabled === true;
   autoEnlistCompletedFingerprint = String(autoSettings.completedFingerprint || "");
-  const storedPlan = JSON.parse(localStorage.getItem(accountStorageKey("plan")) || '{"classes":[],"occurrences":[]}');
+  const storedPlan = storageJson(accountStorageKey("plan"), { classes: [], occurrences: [] });
   classCatalog = Array.isArray(storedPlan.classes) ? storedPlan.classes : [];
   courseDirectory = [];
   courseCatalogLoaded = false;
@@ -278,17 +291,20 @@ function loadAccountData(account) {
     watchlistIds.forEach((id) => { const item = classCatalog.find((course) => course.id === id); if (item?.code) courseWatchCodes.add(item.code.toUpperCase()); });
     watchlistIds = new Set();
   }
-  const plannedClassIds = [...new Set((Array.isArray(storedPlan.occurrences) ? storedPlan.occurrences : []).map((event) => event.classId))];
-  planOccurrences = plannedClassIds.flatMap((classId) => {
+  const storedOccurrences = Array.isArray(storedPlan.occurrences) ? storedPlan.occurrences : [];
+  planOccurrences = storedOccurrences.flatMap((event) => {
+    const classId = event?.classId;
     const classItem = classCatalog.find((item) => item.id === classId);
-    return classItem ? classMeetings(classItem).map((meeting, index) => ({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality })) : [];
+    if (!classItem) return [];
+    const meeting = classMeetings(classItem).find((candidate) => candidate.day === event.day && candidate.start === event.start && candidate.end === event.end) || classMeetings(classItem).find((candidate) => candidate.day === event.day);
+    return meeting ? [{ id: String(event.id || `${classItem.id}-${meeting.day}`), classId: classItem.id, day: meeting.day, start: event.start || meeting.start, end: event.end || meeting.end, room: event.room || meeting.room, modality: event.modality || meeting.modality }] : [];
   });
   $("#discordWebhook").value = discordWebhook;
   $("#discordUserId").value = discordUserId;
   $("#advancedSearchInput").value = advancedSearchQuery;
   applyAdvancedFilterInputs();
-  $("#windowStart").value = localStorage.getItem(accountStorageKey("windowStart")) || "2026-08-24T09:00";
-  $("#windowEnd").value = localStorage.getItem(accountStorageKey("windowEnd")) || "2026-08-28T23:59";
+  $("#windowStart").value = storageGet(accountStorageKey("windowStart"), "2026-08-24T09:00") || "2026-08-24T09:00";
+  $("#windowEnd").value = storageGet(accountStorageKey("windowEnd"), "2026-08-28T23:59") || "2026-08-28T23:59";
   $("#autoEnlistToggle").checked = autoEnlistEnabled;
   updateAutoEnlistUi();
   restorePrerequisiteInputs();
@@ -778,7 +794,8 @@ function renderSuggestions() {
   const query = searchQuery.trim().toLowerCase();
   if (query.length < 1) { hideSuggestions(); return; }
   const source = courseDirectory.length ? courseDirectory : courseSuggestions;
-  const matches = source.filter((item) => String(item.code || "").toLowerCase().startsWith(query) || String(item.name || "").toLowerCase().includes(query)).slice(0, 8);
+  const { courseQuery } = parseCourseSearchQuery(query);
+  const matches = source.filter((item) => String(item.code || "").toLowerCase().startsWith(courseQuery) || String(item.name || "").toLowerCase().includes(courseQuery)).slice(0, 8);
   if (!matches.length) { hideSuggestions(); return; }
   suggestions.innerHTML = matches.map((item, index) => `<button class="suggestion-chip ${index === 0 ? "active" : ""}" data-suggestion-code="${escapeHtml(item.code)}" data-suggestion-id="${escapeHtml(item.courseCreationId || "")}"><strong>${escapeHtml(item.code)}</strong><span>${escapeHtml(item.name)}</span></button>`).join("");
   suggestions.classList.add("visible");
@@ -789,7 +806,8 @@ function renderWatchCourseSuggestions() {
   const host = $("#watchCourseSuggestions");
   const query = watchSearchQuery.trim().toLowerCase();
   const source = watchCourseSuggestions.length ? watchCourseSuggestions : courseDirectory;
-  const matches = source.filter((item) => String(item.code || "").toLowerCase().startsWith(query) || String(item.name || "").toLowerCase().includes(query)).slice(0, 8);
+  const { courseQuery } = parseCourseSearchQuery(query);
+  const matches = source.filter((item) => String(item.code || "").toLowerCase().startsWith(courseQuery) || String(item.name || "").toLowerCase().includes(courseQuery)).slice(0, 8);
   if (!query || !matches.length) { hideSuggestions("#watchCourseSuggestions"); return; }
   host.innerHTML = matches.map((item, index) => `<button class="suggestion-chip ${index === 0 ? "active" : ""}" data-watch-suggestion-code="${escapeHtml(item.code)}" data-watch-suggestion-id="${escapeHtml(item.courseCreationId || "")}"><strong>${escapeHtml(item.code)}</strong><span>${escapeHtml(item.name)}</span><em>Watch course</em></button>`).join("");
   host.classList.add("visible");
@@ -905,7 +923,7 @@ function applyCurriculumResult(result) {
     completedTerms: Number(result.summary?.completedTerms ?? completedLabels.size)
   };
   let savedCalculator = {};
-  try { savedCalculator = JSON.parse(localStorage.getItem(accountStorageKey("prereq")) || "{}"); } catch { }
+  savedCalculator = storageJson(accountStorageKey("prereq"), {});
   if (!savedCalculator.years) $("#degreeYears").value = curriculumSummary.required <= 120 ? "3" : curriculumSummary.required <= 135 ? "3.5" : "4";
   if (!Number.isFinite(Number(savedCalculator.completedTerms))) $("#termsCompleted").value = String(curriculumSummary.completedTerms);
   if (!Number.isFinite(Number(savedCalculator.currentTermUnits))) $("#currentTermUnits").value = String(curriculumSummary.currentTermUnits);
@@ -961,7 +979,7 @@ async function hydrateArcherEyeStats() {
             // Keep the untouched Archers Hub display name as an alias so cards still
             // resolve when ArcherEye returns "SURNAME, GIVEN MIDDLE".
             archerEyeByProfessor.set(professor, result.stats);
-            localStorage.setItem("archerplan.archerEyeCache", JSON.stringify(Object.fromEntries(archerEyeByProfessor)));
+            storageSet("archerplan.archerEyeCache", JSON.stringify(Object.fromEntries(archerEyeByProfessor)));
           }
         } catch { /* connection indicator reports unavailable */ }
         finally { archerEyeLoading.delete(professor); }
@@ -994,13 +1012,16 @@ if (window.chrome?.webview) {
     if (message.type === "enlistment-result") {
       const result = message.data || {};
       autoEnlistInFlight = false;
+      const totalCount = Number(result.totalCount ?? result.results?.length ?? plannedSections().length);
+      const savedCount = Number(result.selectedCount ?? (result.ok ? totalCount : 0));
+      const saveSummary = `${savedCount}/${totalCount} classes saved through Archers Hub Save & Next.`;
       if (result.ok && ["saved", "save-request-sent", "submitted", "confirmed", "confirmation-sent"].includes(result.status)) {
         autoEnlistCompletedFingerprint = planFingerprint();
         saveAccountData();
       }
       updateAutoEnlistUi(result.status, result.message);
-      $("#submissionStatus").textContent = result.message || (result.status === "saved" ? "Selected sections saved through Archers Hub Save & Next." : `Archers Hub status: ${result.status}`);
-      showToast(result.message || `Enlistment ${result.status}.`, result.ok ? "success" : "error");
+      $("#submissionStatus").textContent = result.ok && result.status === "saved" ? saveSummary : result.message || `Archers Hub status: ${result.status}`;
+      showToast(result.ok && result.status === "saved" ? saveSummary : result.message || `Enlistment ${result.status}.`, result.ok ? "success" : "error");
     }
     if (message.type === "native-error") showToast(message.message || "Desktop connector error.", "error");
   });
@@ -1023,7 +1044,7 @@ function updateAutoEnlistUi(status = "", message = "") {
   const host = $("#autoEnlistStatus");
   if (!host) return;
   if (!autoEnlistEnabled) host.textContent = "Off";
-  else if (autoEnlistInFlight) host.textContent = "Submitting now";
+  else if (autoEnlistInFlight) host.textContent = `Saving ${plannedSections().length} classes`;
   else if (autoEnlistCompletedFingerprint && autoEnlistCompletedFingerprint === planFingerprint()) host.textContent = "Saved in Hub";
   else if (status === "window-closed") host.textContent = "Armed · waiting for window";
   else if (message) host.textContent = message;
@@ -1045,7 +1066,7 @@ async function submitEnlistment(automatic = false) {
   if (conflictsFor(planOccurrences).size) { showToast("Resolve schedule conflicts before enlistment.", "error"); return; }
   autoEnlistInFlight = automatic;
   updateAutoEnlistUi();
-  $("#submissionStatus").textContent = automatic ? "Enrollment window detected. Saving the planned sections in Archers Hub…" : "Saving selected sections through the Archers Hub enlistment flow…";
+  $("#submissionStatus").textContent = automatic ? `Enrollment window detected. Saving 0/${plan.length} classes through Archers Hub Save & Next…` : `Saving 0/${plan.length} classes through the Archers Hub enlistment flow…`;
   $("#submitEnlistmentButton").disabled = true;
   if (!sendNative("enlistment-submit", { plan, automatic, finalize: false })) {
     autoEnlistInFlight = false;
@@ -1060,8 +1081,13 @@ async function autoEnlistTick() {
   if (!fingerprint || fingerprint === autoEnlistCompletedFingerprint) { updateAutoEnlistUi(); return; }
   if (Date.now() - autoEnlistLastCheck < 2500) return;
   autoEnlistLastCheck = Date.now();
+  const start = parsePhilippineDate(storageGet(accountStorageKey("windowStart"), $("#windowStart")?.value));
+  const end = parsePhilippineDate(storageGet(accountStorageKey("windowEnd"), $("#windowEnd")?.value));
+  if (!Number.isFinite(start)) { updateAutoEnlistUi("window-closed", "Set a Philippine-time enlistment start date"); return; }
+  if (Date.now() < start) { $("#windowStatus").textContent = "Awaiting countdown"; updateAutoEnlistUi("countdown", `Opens ${new Date(start).toLocaleString("en-PH", { timeZone: "Asia/Manila" })}`); return; }
+  if (Number.isFinite(end) && Date.now() > end) { $("#windowStatus").textContent = "Window ended"; updateAutoEnlistUi("window-closed", "The enlistment window has ended"); return; }
   try {
-    const response = await fetch("/api/dlsu/status", { cache: "no-store" });
+    const response = await fetch("/api/dlsu/status?open=1", { cache: "no-store" });
     const status = await response.json();
     $("#windowStatus").textContent = status.available ? "Portal window active" : "Awaiting incoming window";
     if (status.available) await submitEnlistment(true);
@@ -1245,7 +1271,7 @@ function setSidebarCollapsed(collapsed) {
   $(".app-shell").classList.toggle("sidebar-collapsed", collapsed);
   $("#sidebarToggle").setAttribute("aria-expanded", String(!collapsed));
   $("#sidebarToggle").setAttribute("aria-label", collapsed ? "Expand navigation" : "Collapse navigation");
-  localStorage.setItem("archerplan.sidebarCollapsed", collapsed ? "1" : "0");
+  storageSet("archerplan.sidebarCollapsed", collapsed ? "1" : "0");
 }
 
 function parsePrerequisiteLinks() {
@@ -1372,7 +1398,7 @@ function renderPrerequisiteResults(showToastResult = true) {
     ${(flowchartModel.courses || []).length ? `<div class="flowchart-result-note"><strong>${flowchartModel.courses.length} flowchart courses interpreted</strong><span>${flowchartModel.hardCount || 0} hard · ${flowchartModel.softCount || 0} soft · ${flowchartModel.corequisiteCount || 0} co-requisite · ${Math.round(Number(flowchartModel.confidence || 0) * 100)}% parser confidence</span></div>` : ""}
      <div class="prereq-comparison ${maxOpenPrerequisites > termsLeft ? "over-limit" : ""}"><strong>${maxOpenPrerequisites} max unfinished prerequisite${maxOpenPrerequisites === 1 ? "" : "s"}</strong><span>${termsLeft} term${termsLeft === 1 ? "" : "s"} left after the current term · finished prerequisites excluded from this count</span></div>
      <div class="prereq-explanation">${delayed ? `After the current ${currentTermUnits}-unit term, the plan needs ${Math.max(capacityTerms, chain.length, maxOpenPrerequisites)} term(s), but ${termsLeft} remain.` : `After counting ${currentTermUnits} current-term units, ${remainingUnits} units fit within ${termsLeft} term(s) at no more than 21 units per term.`}</div>`;
-  localStorage.setItem(accountStorageKey("prereq"), JSON.stringify({ years, completedTerms, currentTermUnits, prerequisiteLinks: $("#prerequisiteLinks").value }));
+  storageSet(accountStorageKey("prereq"), JSON.stringify({ years, completedTerms, currentTermUnits, prerequisiteLinks: $("#prerequisiteLinks").value }));
   if (showToastResult) showToast(`${status}: minimum ${minimumUnits} units per remaining term.`, delayed ? "error" : "success");
 }
 
@@ -1402,7 +1428,7 @@ function renderFlowchartParseSummary() {
 
 function restorePrerequisiteInputs() {
   let settings = {};
-  try { settings = JSON.parse(localStorage.getItem(accountStorageKey("prereq")) || "{}"); } catch { }
+  settings = storageJson(accountStorageKey("prereq"), {});
   if (settings.years) $("#degreeYears").value = String(settings.years);
   if (Number.isFinite(Number(settings.completedTerms))) $("#termsCompleted").value = String(settings.completedTerms);
   if (Number.isFinite(Number(settings.currentTermUnits))) $("#currentTermUnits").value = String(settings.currentTermUnits);
@@ -1411,8 +1437,16 @@ function restorePrerequisiteInputs() {
 }
 
 function countdownTarget() {
-  const saved = localStorage.getItem(accountStorageKey("windowStart"));
-  return new Date(saved || $("#windowStart").value);
+  const saved = storageGet(accountStorageKey("windowStart"), $("#windowStart")?.value);
+  return new Date(parsePhilippineDate(saved));
+}
+
+function parsePhilippineDate(value) {
+  const raw = String(value || "").trim();
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (match) return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), Number(match[4]), Number(match[5])) - (8 * 60 * 60 * 1000);
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : NaN;
 }
 
 function startCountdown() {
@@ -1463,7 +1497,7 @@ function initEvents() {
   $("#watchRefreshButton").addEventListener("click", refreshSources);
   $("#testArcherButton").addEventListener("click", refreshSources);
   $("#portalSettingsButton").addEventListener("click", () => sendNative("connect-hub", { page: "coursefinder", autoClose: true }));
-  $("#saveWindowButton").addEventListener("click", () => { localStorage.setItem(accountStorageKey("windowStart"), $("#windowStart").value); localStorage.setItem(accountStorageKey("windowEnd"), $("#windowEnd").value); $("#windowStatus").textContent = "Manual dates"; showToast("Manual enlistment window saved.", "success"); });
+  $("#saveWindowButton").addEventListener("click", () => { storageSet(accountStorageKey("windowStart"), $("#windowStart").value); storageSet(accountStorageKey("windowEnd"), $("#windowEnd").value); saveAccountData(); $("#windowStatus").textContent = "Manual dates"; showToast("Manual enlistment window saved.", "success"); });
   $("#analyzePrereqsButton").addEventListener("click", () => renderPrerequisiteResults(true));
   ["degreeYears", "termsCompleted", "currentTermUnits"].forEach((id) => $("#" + id).addEventListener("change", () => renderPrerequisiteResults(false)));
   $("#prerequisiteLinks").addEventListener("input", () => { clearTimeout($("#prerequisiteLinks")._saveTimer); $("#prerequisiteLinks")._saveTimer = setTimeout(() => renderPrerequisiteResults(false), 300); });
@@ -1489,11 +1523,13 @@ function initEvents() {
     } catch { showToast("Webhook saved locally, but the test request failed.", "error"); }
   });
   document.addEventListener("keydown", (event) => { if (event.key === "/" && document.activeElement?.tagName !== "INPUT") { event.preventDefault(); $("#classSearch").focus(); } if (event.key === "Escape") { closePlanModal(); $("#accountPopover").classList.add("hidden"); $("#searchSuggestions").classList.remove("visible"); $("#advancedFilters").classList.add("hidden"); $("#advancedFilterToggle").setAttribute("aria-expanded", "false"); } if (event.key === "Enter" && document.activeElement === $("#classSearch")) { const first=$("[data-suggestion-code]"); if(first){event.preventDefault();first.click();} } });
+  window.addEventListener("beforeunload", () => { saveAccountData(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveAccountData(); });
 }
 
 seedPlan();
 initEvents();
-setSidebarCollapsed(localStorage.getItem("archerplan.sidebarCollapsed") !== "0");
+setSidebarCollapsed(storageGet("archerplan.sidebarCollapsed") !== "0");
 restorePrerequisiteInputs();
 renderSavedAccounts();
 renderCalendar();

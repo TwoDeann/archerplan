@@ -51,11 +51,22 @@ export function manilaNow(date = new Date()) {
   return new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(date);
 }
 
+export function parseCourseSearchQuery(value) {
+  const raw = String(value || "").trim();
+  const tokens = raw.toLowerCase().split(/\s+/).filter(Boolean);
+  let section = "";
+  if (tokens.length > 1 && /^[a-z]{1,3}\d{1,3}[a-z]{0,2}$/.test(tokens.at(-1))) section = tokens.pop();
+  return { raw, courseQuery: tokens.join(" "), sectionQuery: section };
+}
+
 export function classMatches(item, query, filter = "all") {
-  const normalizedQuery = String(query || "").trim().toLowerCase();
-  const haystack = [item.code, item.name, item.professor, item.modality, item.days.join(" ")].join(" ").toLowerCase();
-  const filterMatch = filter === "all" || item.modality.toLowerCase() === filter;
-  return filterMatch && (!normalizedQuery || haystack.includes(normalizedQuery));
+  const { courseQuery, sectionQuery } = parseCourseSearchQuery(query);
+  const days = Array.isArray(item?.days) ? item.days : [item?.days || ""];
+  const haystack = [item?.code, item?.name, item?.professor, item?.modality, item?.section, days.join(" ")].join(" ").toLowerCase();
+  const normalizedSection = String(item?.section || "").replace(/\s+/g, "").toLowerCase();
+  const filterMatch = filter === "all" || String(item?.modality || "").toLowerCase() === filter;
+  const sectionMatch = !sectionQuery || normalizedSection === sectionQuery || normalizedSection.startsWith(sectionQuery);
+  return filterMatch && sectionMatch && (!courseQuery || haystack.includes(courseQuery));
 }
 
 export function meetingModality(meeting, classItem = {}) {
