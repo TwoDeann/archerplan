@@ -29,7 +29,7 @@ assert.match(app, /requestWatchCourseSuggestions/);
 assert.match(app, /refreshWatchedCourses/);
 assert.match(app, /accountStorageKey\("autoEnlist"\)/);
 assert.match(app, /setInterval\(autoEnlistTick, 750\)/);
-assert.match(app, /sendNative\("enlistment-submit", \{ plan, automatic, finalize: true \}\)/);
+assert.match(app, /sendNative\("enlistment-submit", \{ plan, automatic, finalize: false \}\)/);
 assert.match(app, /summaryRemainingUnits/);
 assert.match(app, /flowchartCodes/);
 assert.match(app, /setSidebarCollapsed\(localStorage\.getItem\("archerplan\.sidebarCollapsed"\) !== "0"\)/);
@@ -44,7 +44,7 @@ assert.match(form, /GetEnlistmentAvailabilityAsync/);
 assert.match(parser, /links = sequential/);
 assert.match(portal, /ShowPortalInSeparateWindow/);
 assert.match(portal, /GetEnlistmentAvailabilityAsync/);
-assert.match(portal, /selected!==plan\.length/);
+assert.match(portal, /failed\.length/);
 assert.match(portal, /#btnConfirmEnlistment/);
 assert.match(portal, /currentTermUnits,completedTerms/);
 

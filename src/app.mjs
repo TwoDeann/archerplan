@@ -994,12 +994,12 @@ if (window.chrome?.webview) {
     if (message.type === "enlistment-result") {
       const result = message.data || {};
       autoEnlistInFlight = false;
-      if (result.ok && ["submitted", "confirmed", "confirmation-sent"].includes(result.status)) {
+      if (result.ok && ["saved", "save-request-sent", "submitted", "confirmed", "confirmation-sent"].includes(result.status)) {
         autoEnlistCompletedFingerprint = planFingerprint();
         saveAccountData();
       }
       updateAutoEnlistUi(result.status, result.message);
-      $("#submissionStatus").textContent = result.message || (result.status === "submitted" ? "Submission sent through Archers Hub." : `Archers Hub status: ${result.status}`);
+      $("#submissionStatus").textContent = result.message || (result.status === "saved" ? "Selected sections saved through Archers Hub Save & Next." : `Archers Hub status: ${result.status}`);
       showToast(result.message || `Enlistment ${result.status}.`, result.ok ? "success" : "error");
     }
     if (message.type === "native-error") showToast(message.message || "Desktop connector error.", "error");
@@ -1024,7 +1024,7 @@ function updateAutoEnlistUi(status = "", message = "") {
   if (!host) return;
   if (!autoEnlistEnabled) host.textContent = "Off";
   else if (autoEnlistInFlight) host.textContent = "Submitting now";
-  else if (autoEnlistCompletedFingerprint && autoEnlistCompletedFingerprint === planFingerprint()) host.textContent = "Submitted";
+  else if (autoEnlistCompletedFingerprint && autoEnlistCompletedFingerprint === planFingerprint()) host.textContent = "Saved in Hub";
   else if (status === "window-closed") host.textContent = "Armed · waiting for window";
   else if (message) host.textContent = message;
   else host.textContent = plannedSections().length ? "Armed · incoming term" : "Armed · add courses";
@@ -1045,9 +1045,9 @@ async function submitEnlistment(automatic = false) {
   if (conflictsFor(planOccurrences).size) { showToast("Resolve schedule conflicts before enlistment.", "error"); return; }
   autoEnlistInFlight = automatic;
   updateAutoEnlistUi();
-  $("#submissionStatus").textContent = automatic ? "Enrollment window detected. Finalizing the saved plan in Archers Hub…" : "Sending selected sections to the Archers Hub enlistment flow…";
+  $("#submissionStatus").textContent = automatic ? "Enrollment window detected. Saving the planned sections in Archers Hub…" : "Saving selected sections through the Archers Hub enlistment flow…";
   $("#submitEnlistmentButton").disabled = true;
-  if (!sendNative("enlistment-submit", { plan, automatic, finalize: true })) {
+  if (!sendNative("enlistment-submit", { plan, automatic, finalize: false })) {
     autoEnlistInFlight = false;
     updateAutoEnlistUi();
     $("#submissionStatus").textContent = "Launch the Windows desktop build to submit through Archers Hub.";

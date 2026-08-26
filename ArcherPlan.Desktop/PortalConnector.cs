@@ -214,7 +214,46 @@ internal sealed class PortalConnector : IDisposable
         if (!IsConnected) return Error("Sign in to Archers Hub from ArcherPlan, then retry.", "authentication-required");
         var planJson = plan.GetRawText();
         const string template = """
-        (async()=>{const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));try{const plan=__PLAN__;if(/Enlistment Activity is currently not available|enlistment period (?:is )?(?:closed|not available)|not yet available/i.test(document.body.innerText||''))return{ok:false,status:'window-closed',message:'The Archers Hub enlistment activity is currently unavailable.'};const results=[];for(const item of plan){const hidden=[...document.querySelectorAll('input[id^="hdnCourseCreationId"],input[id^="hdnRestudyCourseCreationId"]')].find(x=>String(x.value)===String(item.courseCreationId));const row=hidden?.closest('tr');if(!row){results.push({code:item.code,status:'course-not-listed'});continue}const checkbox=row.querySelector('input[type="checkbox"]');if(checkbox&&!checkbox.checked){checkbox.click();await wait(350)}const section=[...row.querySelectorAll('select')].find(s=>[...s.options].some(o=>String(o.value)===String(item.sectionCreationId)));if(section){section.value=String(item.sectionCreationId);section.dispatchEvent(new Event('change',{bubbles:true}));await wait(220);results.push({code:item.code,section:item.section,status:'selected'})}else results.push({code:item.code,section:item.section,status:'section-not-listed'})}const selected=results.filter(x=>x.status==='selected').length;if(selected!==plan.length)return{ok:false,status:'selection-failed',message:'Every planned course must match an available Archers Hub row before anything is submitted.',results};const save=document.querySelector('#btnEnlistment');if(!save||save.disabled)return{ok:false,status:'enlistment-control-unavailable',results};save.click();await wait(2500);const confirm=document.querySelector('#btnConfirmEnlistment');if(!confirm||confirm.disabled)return{ok:false,status:'confirmation-unavailable',message:'Archers Hub did not expose its final confirmation control.',results};confirm.click();await wait(3000);const finalText=document.body?.innerText||'';const success=/successfully enlisted|enlistment (?:was )?(?:saved|successful|completed)|registered courses/i.test(finalText);const error=/failed|unable to enlist|error occurred/i.test(finalText);if(error&&!success)return{ok:false,status:'portal-rejected',message:'Archers Hub rejected the enlistment request. Review the portal message.',results};return{ok:true,status:success?'submitted':'confirmation-sent',source:'direct:/Enlistment_V2/SaveEnlistmentData',results,message:success?'Archers Hub confirmed the incoming-term enlistment.':'The official Archers Hub confirmation request was sent.'}}catch(error){return{ok:false,status:'request-failed',message:String(error?.message||error)}}})()
+        (async()=>{
+          const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+          const textOf=selector=>[...document.querySelectorAll(selector)].map(node=>String(node.innerText||node.textContent||'').replace(/\s+/g,' ').trim()).filter(Boolean).join(' | ');
+          try{
+            const plan=__PLAN__;
+            if(!Array.isArray(plan)||!plan.length)return{ok:false,status:'empty-plan',message:'The incoming-term plan has no classes.'};
+            if(/Enlistment Activity is currently not available|enlistment period (?:is )?(?:closed|not available)|not yet available/i.test(document.body?.innerText||''))return{ok:false,status:'window-closed',message:'The Archers Hub enlistment activity is currently unavailable.'};
+            const results=[];
+            for(const item of plan){
+              const courseId=String(item?.courseCreationId||'').trim();
+              const sectionId=String(item?.sectionCreationId||'').trim();
+              const hidden=[...document.querySelectorAll('input[id^="hdnCourseCreationId"],input[id^="hdnRestudyCourseCreationId"]')].find(x=>String(x.value||'').trim()===courseId);
+              const row=hidden?.closest('tr');
+              if(!row){results.push({code:item?.code||'',status:'course-not-listed'});continue;}
+              const checkbox=row.querySelector('input[type="checkbox"]');
+              if(!checkbox||checkbox.disabled){results.push({code:item?.code||'',status:'course-not-selectable'});continue;}
+              const section=row.querySelector('select[name="ddlSection"],select[id^="ddlSection"]');
+              const option=section&&[...section.options].find(candidate=>String(candidate.value||'').trim()===sectionId);
+              if(!section||!option){results.push({code:item?.code||'',section:item?.section||'',status:'section-not-listed'});continue;}
+              if(!checkbox.checked)checkbox.click();
+              section.value=sectionId;
+              section.dispatchEvent(new Event('change',{bubbles:true}));
+              results.push({code:item?.code||'',section:item?.section||String(option.text||'').trim(),status:'selected'});
+            }
+            const failed=results.filter(item=>item.status!=='selected');
+            if(failed.length)return{ok:false,status:'selection-failed',message:'Every planned course must match one selectable Archers Hub row and section before Save & Next is used.',results,selectedCount:results.length-failed.length};
+            const save=document.querySelector('#btnEnlistment');
+            if(!save||save.disabled)return{ok:false,status:'enlistment-control-unavailable',message:'Archers Hub did not expose an enabled Save & Next control.',results,selectedCount:results.length};
+            save.click();
+            const deadline=Date.now()+15000;
+            while(Date.now()<deadline){
+              const step3=document.querySelector('a[href="#STEP3"].active,[role="tab"][href="#STEP3"].active');
+              const notices=textOf('.iziToast,.swal2-container,.alert[role="alert"]');
+              if(/section capacity is full|please select|not eligible|already registered|already completed|error occurred|unable to|failed/i.test(notices))return{ok:false,status:'portal-rejected',message:notices,results,selectedCount:results.length};
+              if(step3)return{ok:true,status:'saved',source:'direct:/Enlistment_V2/SaveEnlistmentData',results,selectedCount:results.length,message:'Archers Hub accepted the selected classes through Save & Next and opened the review step.'};
+              await wait(150);
+            }
+            return{ok:false,status:'save-timeout',message:'Save & Next was dispatched, but Archers Hub did not open the review step within 15 seconds.',results,selectedCount:results.length};
+          }catch(error){return{ok:false,status:'request-failed',message:String(error?.message||error)}}
+        })()
         """;
         var script = template.Replace("__PLAN__", planJson, StringComparison.Ordinal);
         return await ExecuteJsonAsync(script);

@@ -1,0 +1,63 @@
+# Archers Hub Enlistment V2: read-only integration notes
+
+This document records the read-only inspection of the open `Enlistment_V2/Index/2` page. The inspection read the rendered DOM and the page's public `Enlistment_V2.js` client code only. No checkbox, section selector, Save & Next control, Final Submit control, or portal data was changed during the inspection.
+
+## Selection model
+
+Each selectable course row is represented by:
+
+- a row checkbox whose name is `chkCourseOfferChlId` (or the corresponding restudy/elective prefix);
+- a hidden `hdnCourseCreationId` or `hdnRestudyCourseCreationId` value identifying the course offering;
+- a row `<select name="ddlSection">` with options whose values are `SECTION_CREATION_ID` values and whose labels include the section and available-slot count.
+
+The selected section is the option value, not the display label. A course occurrence in ArcherPlan therefore maps to the portal using the pair:
+
+```text
+COURSE_CREATION_ID + SECTION_CREATION_ID
+```
+
+The portal's normal page behavior checks the course checkbox, chooses the row section, then validates the full set of selected rows. A multi-meeting class remains one course/section pair; its schedule is rendered as multiple meetings by the portal.
+
+## Save & Next flow
+
+The Step 2 button is:
+
+```text
+button#btnEnlistment  →  “Save & Next”
+```
+
+The page's `Enlistment_V2.js` handler collects checked rows into `CourseSelectionList`. Each selected item includes the course creation ID, section creation ID, enrollment semester, and curriculum/category metadata. Before saving, the page validates required sections, credit limits, prerequisites/co-requisites, equivalence rules, and schedule clashes.
+
+The clash preflight uses:
+
+```text
+POST /Enlistment/GetCourseClashDetails/
+```
+
+The Save & Next request is sent by the page handler as JSON to:
+
+```text
+POST /Enlistment_V2/SaveEnlistmentData/
+```
+
+with the command `INSERT_UPDATE_STUDENT_ENLISTMENT` and `IS_FINAL_CONFIRM: 0`. A successful response moves the page to Step 3/review. The portal also exposes a separate `button#btnConfirmEnlistment` / “Final Submit” path that sends `IS_FINAL_CONFIRM: 1`; ArcherPlan's automatic plan path does not call that control.
+
+## ArcherPlan implementation
+
+`ArcherPlan.Desktop/PortalConnector.cs` now:
+
+1. verifies the incoming-term window and the plan is non-empty;
+2. matches each planned course creation ID to its rendered portal row;
+3. rejects missing, disabled, or unavailable section options before saving;
+4. checks the section option value against `SECTION_CREATION_ID`;
+5. applies all checkbox/select changes without artificial per-course delays;
+6. dispatches the portal's `Save & Next` control only after every planned item matches;
+7. waits for Step 3/review or a visible portal rejection, returning a structured result.
+
+The connector does not click `Final Submit`. The front end marks the plan complete only for the `saved`/`save-request-sent` results, so the automatic watcher does not repeat a plan after Save & Next has succeeded.
+
+## Read-only evidence captured
+
+- Step 2 contained the selectable course tables, row checkboxes, row section selects, and the `Save & Next` button.
+- The visible page had no HTML form action for the course-selection grid; the public page script binds button events and posts JSON with `$.ajax`.
+- The open page's console included a Moment date-format deprecation warning during the page's own schedule initialization. That warning is unrelated to ArcherPlan's selection mapping and was not acted upon.

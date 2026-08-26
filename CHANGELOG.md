@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.6 — guarded Save & Next plan submission
+
+- Mapped planned course/section pairs to Archers Hub's live row controls using course and section creation IDs.
+- Removed the extra Final Submit click from the automatic plan path; the connector now dispatches Save & Next only and waits for the Step 3 review state.
+- Added a read-only reverse-engineering note covering the page controls, JSON endpoint, validation stages, and no-final-submit boundary.
+
 ## 0.19.5 — bounded advanced GE search and native request backpressure
 
 - Added a debounced, abortable Advanced Search lifecycle so typing a GE query does not queue one WebView2 request per keystroke.
