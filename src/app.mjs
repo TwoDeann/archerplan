@@ -1103,6 +1103,12 @@ if (window.chrome?.webview) {
         saveAccountData();
         syncEnlistmentStatus();
       }
+      if (!result.ok && ["step2-unavailable", "enlistment-control-unavailable", "save-timeout"].includes(result.status)) {
+        // A plan may already be sitting in Hub's Step 3 even when Step 2 is
+        // unavailable or still transitioning. Read the review step before
+        // reporting that synchronization is unavailable.
+        syncEnlistmentStatus();
+      }
       updateAutoEnlistUi(result.status, result.message);
       $("#submissionStatus").textContent = result.ok && result.status === "saved" ? saveSummary : result.message || `Archers Hub status: ${result.status}`;
       showToast(result.ok && result.status === "saved" ? saveSummary : result.message || `Enlistment ${result.status}.`, result.ok ? "success" : "error");
