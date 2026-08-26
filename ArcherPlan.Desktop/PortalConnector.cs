@@ -269,9 +269,32 @@ internal sealed class PortalConnector : IDisposable
             const sectionSelector='select[name="ddlSection" i],select[id^="ddlSection" i],select[name*="Section" i],select[id*="Section" i],select[data-section-creation-id]';
             const step2TabSelector='a[href="#STEP2" i],[role="tab"][href="#STEP2" i],[role="tab"][aria-controls="STEP2" i],[data-target="#STEP2" i],[data-bs-target="#STEP2" i]';
             const step2PanelSelector='[id="STEP2" i],[data-step="2" i],[data-step-panel="2" i]';
+            const normalizeToken=value=>String(value||'').replace(/[^a-z0-9]/gi,'').toUpperCase();
             const courseIdOf=row=>String(row?.querySelector(courseHiddenSelector)?.value||row?.getAttribute('data-course-creation-id')||row?.querySelector('[data-course-creation-id]')?.getAttribute('data-course-creation-id')||'').trim();
             const sectionOf=row=>row?.querySelector(sectionSelector);
-            const courseRows=()=>[...document.querySelectorAll('tr')].filter(row=>!!row.querySelector('input[type="checkbox"]')&&!!sectionOf(row)&&!!courseIdOf(row));
+            const codeOf=row=>String(row?.getAttribute('data-course-code')||((String(row?.innerText||row?.textContent||'').match(/\b[A-Z]{2,8}\d{0,4}\b/)||[])[0]||'')).trim();
+            const sectionToken=value=>normalizeToken((String(value||'').match(/\b[A-Z]{1,3}\d{1,3}[A-Z]?\b/)||[])[0]||value);
+            const courseRows=()=>[...document.querySelectorAll('tr')].filter(row=>!!row.querySelector('input[type="checkbox"]')&&!!sectionOf(row)&&(!!courseIdOf(row)||!!codeOf(row)));
+            const sectionOptionFor=(row,item)=>{
+              const section=sectionOf(row); if(!section)return null;
+              const wantedId=String(item?.sectionCreationId||'').trim();
+              const exactId=[...section.options].find(option=>String(option.value||'').trim()===wantedId);
+              if(exactId)return exactId;
+              const wantedSection=sectionToken(item?.section||'');
+              if(!wantedSection)return null;
+              const byLabel=[...section.options].filter(option=>sectionToken(option.textContent)===wantedSection);
+              return byLabel.length===1?byLabel[0]:null;
+            };
+            const rowForItem=item=>{
+              const courseId=String(item?.courseCreationId||'').trim();
+              const code=normalizeToken(item?.code||'');
+              const rows=courseRows();
+              const byId=courseId?rows.find(candidate=>courseIdOf(candidate)===courseId):null;
+              if(byId)return byId;
+              const byCode=code?rows.filter(candidate=>normalizeToken(codeOf(candidate))===code):[];
+              const withSection=byCode.filter(candidate=>!!sectionOptionFor(candidate,item));
+              return withSection.length===1?withSection[0]:(byCode.length===1?byCode[0]:null);
+            };
             const step2Ready=()=>courseRows().length>0||!!document.querySelector(courseHiddenSelector);
             const isStep2Active=()=>{const tab=document.querySelector(step2TabSelector);const panel=document.querySelector(step2PanelSelector);if(tab)return tab.classList.contains('active')||tab.getAttribute('aria-selected')==='true'||tab.parentElement?.classList.contains('active');return !!(panel&&!panel.hidden&&panel.getAttribute('aria-hidden')!=='true'&&step2Ready())};
             const step2NextSelector='button:not([disabled]),input[type="button"]:not([disabled]),input[type="submit"]:not([disabled]),a[role="button"]';
@@ -281,25 +304,24 @@ internal sealed class PortalConnector : IDisposable
             if(step2&&!isStep2Active()){step2.click();await waitForStep2(1200);}
             if(!step2Ready()){const next=step2Next();if(next)next.click();await waitForStep2();}
             if(!step2Ready())return{ok:false,status:'step2-unavailable',message:'Archers Hub Step 2 is still loading or did not expose selectable course rows.',totalCount:plan.length,selectedCount:0};
-            if(reconcile){const planned=new Set(plan.map(item=>String(item?.courseCreationId||'').trim()+'|'+String(item?.sectionCreationId||'').trim()));for(const row of courseRows()){const checkbox=row.querySelector('input[type="checkbox"]');const section=sectionOf(row);if(checkbox?.checked&&section&&!planned.has(courseIdOf(row)+'|'+String(section.value||'').trim()))checkbox.click();}}
+            if(reconcile){const planned=new Set(plan.map(item=>{const row=rowForItem(item);const option=sectionOptionFor(row,item);return row&&option?courseIdOf(row)+'|'+String(option.value||'').trim():''}).filter(Boolean));for(const row of courseRows()){const checkbox=row.querySelector('input[type="checkbox"]');const section=sectionOf(row);if(checkbox?.checked&&section&&!planned.has(courseIdOf(row)+'|'+String(section.value||'').trim()))checkbox.click();}}
             const results=[];
             for(const item of plan){
               const courseId=String(item?.courseCreationId||'').trim();
-              const sectionId=String(item?.sectionCreationId||'').trim();
-              const row=courseRows().find(candidate=>courseIdOf(candidate)===courseId);
-              if(!row){results.push({code:item?.code||'',status:'course-not-listed'});continue;}
+              const row=rowForItem(item);
+              if(!row){results.push({code:item?.code||'',section:item?.section||'',status:'course-not-listed'});continue;}
               const checkbox=row.querySelector('input[type="checkbox"]');
-              if(!checkbox||checkbox.disabled){results.push({code:item?.code||'',status:'course-not-selectable'});continue;}
+              if(!checkbox||checkbox.disabled){results.push({code:item?.code||codeOf(row),section:item?.section||'',status:'course-not-selectable'});continue;}
               const section=sectionOf(row);
-              const option=section&&[...section.options].find(candidate=>String(candidate.value||'').trim()===sectionId);
-              if(!section||!option){results.push({code:item?.code||'',section:item?.section||'',status:'section-not-listed'});continue;}
+              const option=sectionOptionFor(row,item);
+              if(!section||!option){results.push({code:item?.code||codeOf(row),section:item?.section||'',status:'section-not-listed'});continue;}
               if(!checkbox.checked)checkbox.click();
-              section.value=sectionId;
+              section.value=String(option.value||'').trim();
               section.dispatchEvent(new Event('change',{bubbles:true}));
-              results.push({code:item?.code||'',section:item?.section||String(option.text||'').trim(),status:'selected'});
+              results.push({code:item?.code||codeOf(row),section:item?.section||String(option.text||'').trim(),courseCreationId:courseId||courseIdOf(row),sectionCreationId:String(option.value||'').trim(),status:'selected'});
             }
             const failed=results.filter(item=>item.status!=='selected');
-            if(failed.length)return{ok:false,status:'selection-failed',message:'Every planned course must match one selectable Archers Hub row and section before Save & Next is used.',results,totalCount:plan.length,selectedCount:results.length-failed.length};
+            if(failed.length){const detail=failed.map(item=>String(item.code||'course')+' '+String(item.section||'').trim()+' ['+item.status+']').join(', ');return{ok:false,status:'selection-failed',message:'Every planned course must match one selectable Archers Hub row and section before Save & Next is used. Unmatched: '+detail+'.',results,totalCount:plan.length,selectedCount:results.length-failed.length};}
             const save=document.querySelector('#btnEnlistment');
             if(!save||save.disabled)return{ok:false,status:'enlistment-control-unavailable',message:'Archers Hub did not expose an enabled Save & Next control.',results,totalCount:plan.length,selectedCount:results.length};
             save.click();

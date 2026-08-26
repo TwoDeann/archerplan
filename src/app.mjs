@@ -1108,7 +1108,7 @@ if (window.chrome?.webview) {
         saveAccountData();
         syncEnlistmentStatus();
       }
-      if (!result.ok && ["step2-unavailable", "enlistment-control-unavailable", "save-timeout"].includes(result.status)) {
+      if (!result.ok && ["step2-unavailable", "enlistment-control-unavailable", "save-timeout", "selection-failed", "portal-rejected"].includes(result.status)) {
         // A plan may already be sitting in Hub's Step 3 even when Step 2 is
         // unavailable or still transitioning. Read the review step before
         // reporting that synchronization is unavailable.
@@ -1135,7 +1135,7 @@ function plannedSections() {
 }
 
 function planFingerprint() {
-  return plannedSections().map((item) => `${item.courseCreationId}:${item.sectionCreationId}`).sort().join("|");
+  return plannedSections().map((item) => `${item.courseCreationId || item.code}:${item.sectionCreationId || item.section}`).sort().join("|");
 }
 
 function updateAutoEnlistUi(status = "", message = "") {
@@ -1162,7 +1162,7 @@ function setAutoEnlistEnabled(enabled) {
 async function submitEnlistment(automatic = false) {
   const plan = plannedSections();
   if (!plan.length) { showToast("Add incoming-term sections to the calendar first.", "error"); return; }
-  if (plan.some((item) => !item.courseCreationId || !item.sectionCreationId)) { showToast("Refresh Course Finder so every class has live Archers Hub identifiers.", "error"); return; }
+  if (plan.some((item) => ((!item.courseCreationId && !item.code) || (!item.sectionCreationId && !item.section)))) { showToast("Refresh Course Finder so every class has a course and section.", "error"); return; }
   if (conflictsFor(planOccurrences).size) { showToast("Resolve schedule conflicts before enlistment.", "error"); return; }
   autoEnlistInFlight = automatic;
   updateAutoEnlistUi();

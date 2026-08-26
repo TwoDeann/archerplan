@@ -79,3 +79,10 @@
 - Added deterministic Windows `win-x64` packaging with a ZIP archive and SHA-256 checksum.
 - Added assembly metadata and release versioning for the desktop host.
 - Kept the v0.18 feature set intact: exact-class watches, instant course search, direct ArcherEye aggregation, full-width watchlist layout, and system-tray behavior.
+## 0.19.12 — resilient Save & Next class matching
+
+- Matches planned classes to the live Step 2 row by exact course creation ID first, then by course code and section when a cached identifier is stale.
+- Matches sections by exact creation ID first, then by a unique normalized section label such as `Y02`.
+- Reconciles against the live row/section pair so adding one class does not uncheck already-saved classes because of stale local identifiers.
+- Reports the specific unmatched course, section, and reason in the app instead of only showing a generic selection error.
+- Refreshes the read-only saved-status view after selection failures or portal rejections while continuing to avoid Final Submit.

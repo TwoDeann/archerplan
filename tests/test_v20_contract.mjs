@@ -15,6 +15,6 @@ assert.match(packaging, /publishedFiles\.Count -ne 1/);
 assert.match(workflow, /release\/\*\.exe/);
 assert.doesNotMatch(workflow, /release\/\*\.zip/);
 assert.match(docs, /single-file.*EXE/i);
-assert.match(launcher, /ArcherPlan-0\.19\.(2|3|4|5|6|7|8|9|10|11)-win-x64\.exe/);
+assert.match(launcher, /ArcherPlan-0\.19\.(2|3|4|5|6|7|8|9|10|11|12)-win-x64\.exe/);
 
 console.log("PASS: ArcherPlan v0.19.2 single-file Windows EXE packaging contract");

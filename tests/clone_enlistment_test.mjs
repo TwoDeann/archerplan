@@ -26,10 +26,13 @@ assert(syncStart >= 0 && syncRawStart > syncStart && syncScriptEnd > syncScriptS
 const plan = [
   { code: 'GEMATMW', courseCreationId: 'course-gematmw', section: 'Y02', sectionCreationId: 'section-y02' },
 ];
+const staleIdentifierPlan = [
+  { code: 'GEMATMW', courseCreationId: 'stale-course-id', section: 'Y02', sectionCreationId: 'stale-section-id' },
+];
 const expectedSelections = plan.map(({ courseCreationId, sectionCreationId }) => ({ courseCreationId, sectionCreationId }));
-const productionSubmitScript = (reconcile) => connectorSource
+const productionSubmitScript = (reconcile, selectedPlan = plan) => connectorSource
   .slice(scriptStart, scriptEnd)
-  .replace('__PLAN__', JSON.stringify(plan))
+  .replace('__PLAN__', JSON.stringify(selectedPlan))
   .replace('__RECONCILE__', reconcile ? 'true' : 'false');
 const productionSyncScript = connectorSource
   .slice(syncScriptStart, syncScriptEnd)
@@ -122,7 +125,7 @@ const clonePage = (mode) => `<!doctype html>
     }
   </script>
   <script>Promise.resolve(${productionSyncScript.replaceAll('</script', '<\\/script')}).then(value => { document.querySelector('#syncResult').textContent = JSON.stringify(value); });</script>
-  <script>${productionSubmitScript(mode === 'reconcile').replaceAll('</script', '<\\/script')}</script>
+  <script>${productionSubmitScript(mode.includes('reconcile'), mode.includes('stale-identifiers') ? staleIdentifierPlan : plan).replaceAll('</script', '<\\/script')}</script>
 </body></html>`;
 
 const server = createServer(async (req, res) => {
@@ -237,7 +240,8 @@ try {
   const preservedRun = await runChrome(chrome, `${base}/Enlistment_V2/Index/2?mode=preserve`, profileDir);
   const reconciledRun = await runChrome(chrome, `${base}/Enlistment_V2/Index/2?mode=reconcile`, profileDir);
   const step1GatedRun = await runChrome(chrome, `${base}/Enlistment_V2/Index/2?mode=step1`, profileDir);
-  for (const chromeRun of [preservedRun, reconciledRun, step1GatedRun]) {
+  const staleIdentifierRun = await runChrome(chrome, `${base}/Enlistment_V2/Index/2?mode=stale-identifiers-reconcile`, profileDir);
+  for (const chromeRun of [preservedRun, reconciledRun, step1GatedRun, staleIdentifierRun]) {
     assert.equal(chromeRun.code, 0, `Chrome exited with ${chromeRun.code}: ${chromeRun.stderr}`);
     assert.match(chromeRun.stdout, /"status": "saved"/);
     assert.match(chromeRun.stdout, /"step2Active": true/);
@@ -247,14 +251,16 @@ try {
   assert.deepEqual(state.submissions[0].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
   assert.deepEqual(state.submissions[1], expectedSelections);
   assert.deepEqual(state.submissions[2].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)), [{ courseCreationId: 'course-ccapdev', sectionCreationId: 'section-s01' }, ...expectedSelections].sort((left, right) => left.courseCreationId.localeCompare(right.courseCreationId)));
+  assert.deepEqual(state.submissions[3], expectedSelections);
   assert.equal(state.paths.filter(path => path.includes('FinalSubmit') || path.includes('ConfirmEnlistment')).length, 0);
   console.log('STEP2_ACTIVE=true');
   console.log(`SAVE_NEXT_POSTED=${state.submissions[0].length}`);
   console.log('EXISTING_SELECTION_PRESERVED=true');
   console.log(`RECONCILED_POSTED=${state.submissions[1].length}`);
   console.log('STEP1_TO_STEP2_ADVANCED=true');
+  console.log('STALE_IDENTIFIER_FALLBACK=true');
   console.log('REMOVAL_REFLECTED=true');
-  assert.equal(state.statusRequests, 3);
+  assert.equal(state.statusRequests, 4);
   console.log('STATUS_SYNCED=true');
   console.log('FINAL_SUBMIT_REQUESTS=0');
   console.log('CLONE_TEST_PASS');

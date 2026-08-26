@@ -55,12 +55,12 @@ Course Finder searches accept an optional section token after the course query, 
 `ArcherPlan.Desktop/PortalConnector.cs` now:
 
 1. verifies the incoming-term window and the plan is non-empty;
-2. matches each planned course creation ID to its rendered portal row;
-3. rejects missing, disabled, or unavailable section options before saving;
-4. checks the section option value against `SECTION_CREATION_ID`;
+2. matches each planned course creation ID to its rendered portal row, then falls back to the exact course code when a cached identifier is stale;
+3. matches the section creation ID to the row option, then falls back only to a unique normalized section label such as `Y02`;
+4. rejects missing, disabled, or ambiguous course/section options before saving;
 5. applies all checkbox/select changes without artificial per-course delays;
 6. dispatches the portal's `Save & Next` control only after every planned item matches;
-7. waits for Step 3/review or a visible portal rejection, returning a structured result.
+7. waits for Step 3/review or a visible portal rejection, returning a structured result with the unmatched code, section, and reason when selection fails.
 
 The connector does not click `Final Submit`. The front end marks the plan complete only for the `saved`/`save-request-sent` results, so the automatic watcher does not repeat a plan after Save & Next has succeeded.
 
