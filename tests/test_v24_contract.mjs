@@ -5,8 +5,11 @@ const connector = await readFile(new URL("../ArcherPlan.Desktop/PortalConnector.
 const app = await readFile(new URL("../src/app.mjs", import.meta.url), "utf8");
 const submitter = connector.slice(connector.indexOf("public async Task<JsonElement> SubmitPlanAsync"), connector.indexOf("private async Task EnsureSessionReadyAsync"));
 
-assert.match(submitter, /input\[id\^=\"hdnCourseCreationId\"\],input\[id\^=\"hdnRestudyCourseCreationId\"\]/);
-assert.match(submitter, /select\[name=\"ddlSection\"\],select\[id\^=\"ddlSection\"\]/);
+assert.match(submitter, /courseHiddenSelector/);
+assert.match(submitter, /input\[id\^=\"hdnCourseCreationId\" i\]/);
+assert.match(submitter, /sectionSelector/);
+assert.match(submitter, /select\[name=\"ddlSection\" i\]/);
+assert.match(submitter, /step2Deadline=Date\.now\(\)\+30000/);
 assert.match(submitter, /document\.querySelector\('#btnEnlistment'\)/);
 assert.match(submitter, /status:'saved'/);
 assert.match(submitter, /Save & Next/);

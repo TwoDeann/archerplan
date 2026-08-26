@@ -8,6 +8,8 @@ import { join } from 'node:path';
 
 const delayMs = Number(process.env.CLONE_DELAY_MS ?? 60_000);
 assert(Number.isFinite(delayMs) && delayMs >= 0, 'CLONE_DELAY_MS must be a non-negative number');
+const step2DelayMs = Number(process.env.CLONE_STEP2_DELAY_MS ?? 0);
+assert(Number.isFinite(step2DelayMs) && step2DelayMs >= 0, 'CLONE_STEP2_DELAY_MS must be a non-negative number');
 
 const connectorSource = await readFile(new URL('../ArcherPlan.Desktop/PortalConnector.cs', import.meta.url), 'utf8');
 const submitStart = connectorSource.indexOf('public async Task<JsonElement> SubmitPlanAsync');
@@ -97,6 +99,16 @@ const clonePage = (reconcile) => `<!doctype html>
       document.querySelector('#cloneResult').textContent = JSON.stringify({ step2Active: step2.classList.contains('active'), status: 'saved', saved }, null, 2);
     });
   </script>
+  <script>
+    if (${step2DelayMs} > 0) {
+      const body = document.querySelector('#STEP2 tbody');
+      const rows = body?.innerHTML || '';
+      if (body) {
+        body.innerHTML = '';
+        setTimeout(() => { body.innerHTML = rows; }, ${step2DelayMs});
+      }
+    }
+  </script>
   <script>Promise.resolve(${productionSyncScript.replaceAll('</script', '<\\/script')}).then(value => { document.querySelector('#syncResult').textContent = JSON.stringify(value); });</script>
   <script>${productionSubmitScript(reconcile).replaceAll('</script', '<\\/script')}</script>
 </body></html>`;
@@ -179,6 +191,7 @@ try {
   const base = `http://127.0.0.1:${port}`;
   console.log(`CLONE_BASE=${base}`);
   console.log(`CLONE_DELAY_MS=${delayMs}`);
+  console.log(`CLONE_STEP2_DELAY_MS=${step2DelayMs}`);
 
   const lockedStatus = await fetchJson(`${base}/api/dlsu/status`);
   assert.equal(lockedStatus.response.status, 200);

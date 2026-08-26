@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.8 — resilient Step 2 detection and non-destructive saved-status sync
+
+- Waits up to 30 seconds for asynchronously rendered Step 2 course rows and recognizes case-variant/data-attribute row markup.
+- Keeps already checked portal rows when the planner has not completed an authoritative saved-status sync.
+- Treats empty or partial saved-status responses as non-destructive; the planner is left intact and the UI reports the sync state.
+- Adds a read-only status/configuration fallback through the portal's own endpoints and publishes the single-file Windows release as `ArcherPlan-0.19.8-win-x64.exe`.
+
 ## 0.19.7 — countdown-gated Save & Next automation and durable search state
 
 - Keeps the Archers Hub enlistment view closed until the Philippine-time countdown reaches the configured start.

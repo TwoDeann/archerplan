@@ -962,12 +962,17 @@ function applyCourseFinderResult(result, courseSelected = false) {
 }
 
 function normalizeEnlistmentClass(item, index) {
-  if (!item || !item.courseCreationId || !item.sectionCreationId) return null;
-  const existing = classCatalog.find((candidate) => candidate.courseCreationId === item.courseCreationId && candidate.sectionCreationId === item.sectionCreationId) || classCatalog.find((candidate) => candidate.code === item.code && candidate.section === item.section);
+  if (!item) return null;
+  const normalizeKey = (value) => String(value || "").replace(/\s+/g, "").toUpperCase();
+  const existing = classCatalog.find((candidate) => item.courseCreationId && item.sectionCreationId && candidate.courseCreationId === item.courseCreationId && candidate.sectionCreationId === item.sectionCreationId)
+    || classCatalog.find((candidate) => item.code && item.section && normalizeKey(candidate.code) === normalizeKey(item.code) && normalizeKey(candidate.section) === normalizeKey(item.section));
+  const courseCreationId = item.courseCreationId || existing?.courseCreationId || "";
+  const sectionCreationId = item.sectionCreationId || existing?.sectionCreationId || "";
+  if (!courseCreationId || !sectionCreationId) return null;
   const meetings = Array.isArray(item.meetings) && item.meetings.length ? item.meetings : existing?.meetings || [];
   return {
     ...(existing || {}), ...item,
-    id: item.id || existing?.id || `saved-${item.courseCreationId}-${item.sectionCreationId}-${index}`,
+    id: item.id || existing?.id || `saved-${courseCreationId}-${sectionCreationId}-${index}`,
     code: item.code || existing?.code || "Saved course",
     name: item.name || existing?.name || item.code || "Saved course",
     section: item.section || existing?.section || "TBA",
@@ -978,7 +983,9 @@ function normalizeEnlistmentClass(item, index) {
     start: item.start || existing?.start || meetings[0]?.start || "08:00",
     end: item.end || existing?.end || meetings[0]?.end || "09:30",
     room: item.room || existing?.room || meetings[0]?.room || "TBA",
-    modality: item.modality || existing?.modality || "F2F"
+    modality: item.modality || existing?.modality || "F2F",
+    courseCreationId,
+    sectionCreationId
   };
 }
 
@@ -990,10 +997,27 @@ function applyEnlistmentStatus(result) {
     return;
   }
   const savedClasses = result.items.map(normalizeEnlistmentClass).filter(Boolean);
+  if (!savedClasses.length) {
+    setText("#submissionStatus", "Archers Hub returned no saved classes; the planner was left unchanged.");
+    setText("#enlistmentSyncStatus", "No saved classes returned");
+    return;
+  }
   const savedPairs = new Set(savedClasses.map((item) => `${item.courseCreationId}|${item.sectionCreationId}`));
   classCatalog = [...savedClasses, ...classCatalog.filter((item) => !savedPairs.has(`${item.courseCreationId}|${item.sectionCreationId}`))];
   termCatalogs.incoming = classCatalog;
   advancedSearchCourses = [...classCatalog];
+  if (result.authoritative !== true) {
+    const plannedPairs = new Set(planOccurrences.map((event) => cloneClass(event.classId)).filter(Boolean).map((item) => `${item.courseCreationId}|${item.sectionCreationId}`));
+    const additions = savedClasses.filter((item) => !plannedPairs.has(`${item.courseCreationId}|${item.sectionCreationId}`));
+    planOccurrences = [...planOccurrences, ...additions.flatMap((classItem) => classMeetings(classItem).map((meeting, index) => ({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality })) )];
+    saveAccountData();
+    renderCalendar();
+    renderClassList();
+    setText("#enlistmentSyncStatus", "Partial sync · planner preserved");
+    setText("#submissionStatus", `${savedClasses.length} saved class${savedClasses.length === 1 ? "" : "es"} found; existing planner classes were preserved.`);
+    showToast("Archers Hub returned a partial saved-class list; the planner was preserved.", "success");
+    return;
+  }
   planOccurrences = savedClasses.flatMap((classItem) => classMeetings(classItem).map((meeting, index) => ({ id: `${classItem.id}-${meeting.day}-${index}`, classId: classItem.id, day: meeting.day, start: meeting.start, end: meeting.end, room: meeting.room, modality: meeting.modality })));
   enlistmentStatusSynced = true;
   autoEnlistCompletedFingerprint = planFingerprint();
@@ -1084,7 +1108,11 @@ if (window.chrome?.webview) {
       showToast(result.ok && result.status === "saved" ? saveSummary : result.message || `Enlistment ${result.status}.`, result.ok ? "success" : "error");
     }
     if (message.type === "enlistment-status") applyEnlistmentStatus(message.data || {});
-    if (message.type === "native-error") showToast(message.message || "Desktop connector error.", "error");
+    if (message.type === "native-error") {
+      enlistmentStatusSyncInFlight = false;
+      setText("#enlistmentSyncStatus", "Sync unavailable");
+      showToast(message.message || "Desktop connector error.", "error");
+    }
   });
 }
 
