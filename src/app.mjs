@@ -1042,13 +1042,17 @@ function normalizeEnlistmentClass(item, index) {
   const normalizeKey = (value) => String(value || "").replace(/\s+/g, "").toUpperCase();
   const existing = classCatalog.find((candidate) => item.courseCreationId && item.sectionCreationId && candidate.courseCreationId === item.courseCreationId && candidate.sectionCreationId === item.sectionCreationId)
     || classCatalog.find((candidate) => item.code && item.section && normalizeKey(candidate.code) === normalizeKey(item.code) && normalizeKey(candidate.section) === normalizeKey(item.section));
-  const courseCreationId = item.courseCreationId || existing?.courseCreationId || "";
-  const sectionCreationId = item.sectionCreationId || existing?.sectionCreationId || "";
-  if (!courseCreationId || !sectionCreationId) return null;
+  const statusKey = item.code && item.section ? `${normalizeKey(item.code)}-${normalizeKey(item.section)}` : `row-${index}`;
+  // Step 3's registered-course table intentionally exposes only the human-readable
+  // course code and section. Keep those rows usable even when the Course Finder has
+  // not loaded the matching creation IDs yet; Save & Next can still reconcile by
+  // code/section and a later Course Finder refresh replaces these stable fallbacks.
+  const courseCreationId = item.courseCreationId || existing?.courseCreationId || `saved-status-course-${statusKey}`;
+  const sectionCreationId = item.sectionCreationId || existing?.sectionCreationId || `saved-status-section-${statusKey}`;
   const meetings = Array.isArray(item.meetings) && item.meetings.length ? item.meetings : existing?.meetings || [];
   return {
     ...(existing || {}), ...item,
-    id: item.id || existing?.id || `saved-${courseCreationId}-${sectionCreationId}-${index}`,
+    id: existing?.id || item.id || `saved-${courseCreationId}-${sectionCreationId}-${index}`,
     code: item.code || existing?.code || "Saved course",
     name: item.name || existing?.name || item.code || "Saved course",
     section: item.section || existing?.section || "TBA",

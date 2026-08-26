@@ -85,7 +85,7 @@ const clonePage = (mode) => `<!doctype html>
       </tbody></table>
       <button id="btnEnlistment" type="button">Save &amp; Next</button>
     </section>
-    <section id="STEP3"><h2>Review</h2><table><tbody>${savedStatusItems.map(item => `<tr data-course-creation-id="${item.COURSE_CREATION_ID}" data-section-creation-id="${item.SECTION_CREATION_ID}" data-course-code="${item.COURSE_CODE}" data-section="${item.SECTION_NAME}"><td>${item.COURSE_CODE}</td><td>${item.SECTION_NAME}</td><td>Saved &amp; Nexted</td></tr>`).join('')}</tbody></table></section>
+    <section id="STEP3"><h2>Review</h2><table id="tblRegisteredCourses"><thead><tr><th>Course Code</th><th>Course Name</th><th>Course Type</th><th>Credits</th><th>Section</th><th>Class Schedule</th></tr></thead><tbody>${savedStatusItems.map(item => `<tr><td>${item.COURSE_CODE}</td><td>${item.COURSE_CODE} NAME</td><td>Lecture</td><td>${item.CREDITS}</td><td>${item.SECTION_NAME}</td><td>[ MONDAY - 11:00 AM - 12:30 PM - Online ] | [ THURSDAY - 11:00 AM - 12:30 PM - Online ]</td></tr>`).join('')}</tbody></table></section>
     <pre id="syncResult"></pre>
   <pre id="cloneResult"></pre>
   </main>
@@ -255,7 +255,7 @@ try {
     assert.match(chromeRun.stdout, /"status": "saved"/);
     assert.match(chromeRun.stdout, /"step2Active": true/);
     assert.match(chromeRun.stdout, /"status":"synced"/);
-    assert.match(chromeRun.stdout, /course-ccinform-section-s40g/);
+    assert.match(chromeRun.stdout, /CCINFORM-S40G/);
   }
   assert.match(preservedRun.stdout, /data-item-count="6"/);
   assert.match(preservedRun.stdout, /data-review-count="6"/);
@@ -273,6 +273,7 @@ try {
   console.log('STEP1_TO_STEP2_ADVANCED=true');
   console.log('STALE_IDENTIFIER_FALLBACK=true');
   console.log('DUPLICATE_STATUS_ROWS_DEDUPED=true');
+  console.log('STATUS_TABLE_WITHOUT_HIDDEN_IDS=true');
   console.log('REMOVAL_REFLECTED=true');
   assert.equal(state.statusRequests, 4);
   console.log('STATUS_SYNCED=true');

@@ -10,7 +10,7 @@ const [app, domain, form, portal, pkg] = await Promise.all([
   readFile(new URL("package.json", root), "utf8")
 ]);
 
-assert.equal(JSON.parse(pkg).version, "0.19.17");
+assert.equal(JSON.parse(pkg).version, "0.19.18");
 assert.match(domain, /parseCourseSearchQuery/);
 assert.match(domain, /sectionQuery/);
 assert.match(app, /parseCourseSearchQuery/);

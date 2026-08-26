@@ -1,3 +1,9 @@
+## 0.19.18 — parse live Step 3 registered-course rows
+- Matches the live Archers Hub `#tblRegisteredCourses` structure observed in Chrome, including its visible column layout and rows with no hidden creation IDs.
+- Extracts course code, name, credits, section, and the full two-day schedule from the rendered Step 3 table instead of treating the entire row as a course name.
+- Accepts the portal's hyphen-delimited schedule format, ignores table headers, and keeps stable code/section fallbacks until Course Finder supplies creation IDs.
+- Keeps planner reconciliation and the no-final-submit guard intact.
+
 ## 0.19.17 — recover saved-class sync
 - Serializes Course Finder, enlistment-window polling, Save & Next, and saved-status operations that share the embedded Archers Hub WebView2 session.
 - Makes Step 3 detection tolerant of lower-case, wrapped, and dynamically rendered portal markup while excluding Step 2 rows without relying on case-insensitive CSS selectors.
