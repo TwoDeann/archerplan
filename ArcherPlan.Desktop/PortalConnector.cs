@@ -7,9 +7,20 @@ namespace ArcherPlan.Desktop;
 
 internal sealed class PortalConnector : IDisposable
 {
-    private const string CourseFinderUrl = "https://archershub.dlsu.edu.ph/CourseFinder/index/53";
-    private const string CurriculumUrl = "https://archershub.dlsu.edu.ph/StdCurriculumProgression/Index/27";
-    private const string EnlistmentUrl = "https://archershub.dlsu.edu.ph/Enlistment_V2/Index/2";
+    /// <summary>Portal origin with a trailing slash. <c>ARCHERPLAN_PORTAL_BASE</c> overrides it for the local simulator (dev/test only).</summary>
+    public static readonly string PortalBase = ResolvePortalBase();
+    public static readonly string PortalHost = new Uri(PortalBase).Host.ToLowerInvariant();
+    private static readonly string CourseFinderUrl = PortalBase + "CourseFinder/index/53";
+    private static readonly string CurriculumUrl = PortalBase + "StdCurriculumProgression/Index/27";
+    internal static readonly string EnlistmentUrl = PortalBase + "Enlistment_V2/Index/2";
+
+    private static string ResolvePortalBase()
+    {
+        var configured = Environment.GetEnvironmentVariable("ARCHERPLAN_PORTAL_BASE");
+        if (!string.IsNullOrWhiteSpace(configured) && Uri.TryCreate(configured.Trim(), UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+            return uri.GetLeftPart(UriPartial.Authority) + "/";
+        return "https://archershub.dlsu.edu.ph/";
+    }
     private readonly Form _owner;
     private readonly Control _surface;
     private readonly CoreWebView2Environment _environment;
@@ -43,6 +54,31 @@ internal sealed class PortalConnector : IDisposable
     public string AccountId => _accountId;
     public string AccountName => _accountName;
     public string ProfileName => _profileName;
+    private string _userAgent = "";
+    /// <summary>User agent of the portal WebView2 once it has been created (empty before).</summary>
+    public string UserAgent => _userAgent;
+    /// <summary>Cookie manager of the current portal profile (null until the WebView2 exists). Call on the UI thread.</summary>
+    public CoreWebView2CookieManager? CookieManager => _view?.CoreWebView2?.CookieManager;
+
+    /// <summary>Cookies the portal WebView2 holds for the portal origin. Creates the view if needed.</summary>
+    public Task<IReadOnlyList<CoreWebView2Cookie>> GetPortalCookiesAsync() => OnUiThreadAsync<IReadOnlyList<CoreWebView2Cookie>>(async () =>
+    {
+        if (_view?.CoreWebView2 is null) await CreateIntegratedPortalAsync();
+        var cookies = await _view!.CoreWebView2.CookieManager.GetCookiesAsync(PortalBase);
+        return cookies.ToList();
+    });
+
+    private Task<T> OnUiThreadAsync<T>(Func<Task<T>> operation)
+    {
+        if (!_owner.IsHandleCreated || !_owner.InvokeRequired) return operation();
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _owner.BeginInvoke(new Action(async () =>
+        {
+            try { completion.TrySetResult(await operation()); }
+            catch (Exception ex) { completion.TrySetException(ex); }
+        }));
+        return completion.Task;
+    }
 
     private async Task<T> RunSerializedAsync<T>(Func<Task<T>> operation)
     {
@@ -442,6 +478,7 @@ internal sealed class PortalConnector : IDisposable
             options.ProfileName = _profileName;
             await _view.EnsureCoreWebView2Async(_environment, options);
         }
+        _userAgent = _view.CoreWebView2.Settings.UserAgent ?? "";
         _view.CoreWebView2.Settings.IsStatusBarEnabled=false; _view.CoreWebView2.Settings.AreDefaultContextMenusEnabled=false;
         _view.CoreWebView2.WebMessageReceived += HandlePortalWebMessage;
         _view.CoreWebView2.NewWindowRequested += (_, e) =>
@@ -524,9 +561,9 @@ internal sealed class PortalConnector : IDisposable
     {
         if (_view?.CoreWebView2 is null) return Error("Archers Hub session is initializing.","initializing");
         const string script="""
-        (()=>{const host=location.hostname.toLowerCase(),path=location.pathname.toLowerCase(),text=document.body?.innerText||'';const headerText=[...document.querySelectorAll('header,.navbar,.topbar,.user-info,.dropdown-user')].map(x=>x.innerText).join(' ').replace(/\s+/g,' ');const id=(headerText.match(/\b\d{7,9}\b/)||text.match(/\b\d{7,9}\b/)||[])[0]||'';const hasLoginForm=!!document.querySelector('input[type="password"],form[action*="Login" i],form[action*="SignIn" i]');const authControl=!!document.querySelector('a[href*="Logout" i],a[href*="Profile" i],.user-name,.username,.profile-name,.dropdown-user');const signedIn=host==='archershub.dlsu.edu.ph'&&!/login|signin|account/.test(path)&&!hasLoginForm&&(/Student Dashboard|Course Finder|Curriculum Progression|Enlistment|Registered Courses/i.test(text)||authControl||!!id);const headerName=(headerText.match(/([A-Z][A-Z .,'-]{3,})\s+\d{7,9}/)||[])[1]||'';const candidates=[...document.querySelectorAll('.user-name,.username,.profile-name,.dropdown-user .dropdown-toggle')].map(x=>String(x.textContent||'').trim()).filter(x=>x&&x.length<80&&/[A-Za-z]{2}/.test(x));const name=(headerName.trim()||candidates[0]||'').replace(/^DLSU\s+/i,'').trim();return{connected:signedIn,account:{id:id||'dlsu-student',name:name||'DLSU Student'},url:location.href}})()
+        (()=>{const host=location.hostname.toLowerCase(),path=location.pathname.toLowerCase(),text=document.body?.innerText||'';const headerText=[...document.querySelectorAll('header,.navbar,.topbar,.user-info,.dropdown-user')].map(x=>x.innerText).join(' ').replace(/\s+/g,' ');const id=(headerText.match(/\b\d{7,9}\b/)||text.match(/\b\d{7,9}\b/)||[])[0]||'';const hasLoginForm=!!document.querySelector('input[type="password"],form[action*="Login" i],form[action*="SignIn" i]');const authControl=!!document.querySelector('a[href*="Logout" i],a[href*="Profile" i],.user-name,.username,.profile-name,.dropdown-user');const signedIn=host===__PORTAL_HOST__&&!/login|signin|account/.test(path)&&!hasLoginForm&&(/Student Dashboard|Course Finder|Curriculum Progression|Enlistment|Registered Courses/i.test(text)||authControl||!!id);const headerName=(headerText.match(/([A-Z][A-Z .,'-]{3,})\s+\d{7,9}/)||[])[1]||'';const candidates=[...document.querySelectorAll('.user-name,.username,.profile-name,.dropdown-user .dropdown-toggle')].map(x=>String(x.textContent||'').trim()).filter(x=>x&&x.length<80&&/[A-Za-z]{2}/.test(x));const name=(headerName.trim()||candidates[0]||'').replace(/^DLSU\s+/i,'').trim();return{connected:signedIn,account:{id:id||'dlsu-student',name:name||'DLSU Student'},url:location.href}})()
         """;
-        var result=await ExecuteJsonAsync(script, 15000); var connected=result.TryGetProperty("connected",out var value)&&value.ValueKind==JsonValueKind.True;
+        var result=await ExecuteJsonAsync(script.Replace("__PORTAL_HOST__", JsonSerializer.Serialize(PortalHost), StringComparison.Ordinal), 15000); var connected=result.TryGetProperty("connected",out var value)&&value.ValueKind==JsonValueKind.True;
         if (!connected && !allowDisconnect && _connected)
         {
             return JsonSerializer.SerializeToElement(new { connected = true, account = new { id = _accountId, name = _accountName, profileKey = _profileName }, stable = true });
@@ -600,7 +637,7 @@ internal sealed class PortalConnector : IDisposable
     private async Task PersistSessionCookiesAsync()
     {
         if (_view?.CoreWebView2 is null) return;
-        var cookies = await _view.CoreWebView2.CookieManager.GetCookiesAsync("https://archershub.dlsu.edu.ph/");
+        var cookies = await _view.CoreWebView2.CookieManager.GetCookiesAsync(PortalBase);
         foreach (var cookie in cookies.Where(cookie => cookie.IsSession))
         {
             cookie.Expires = DateTime.Now.AddDays(7);
