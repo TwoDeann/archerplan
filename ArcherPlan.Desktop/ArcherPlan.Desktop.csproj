@@ -30,6 +30,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ArcherPlan.Engine.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="PortalScripts\*.js" LogicalName="PortalScripts.%(Filename)%(Extension)" />
   </ItemGroup>
 

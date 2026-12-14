@@ -11,5 +11,9 @@
     "clone-test": "node tests/clone_enlistment_test.mjs",
     "package": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\packaging\\Package.ps1",
     "test:legacy": "echo legacy v0.19 contract tests are kept in tests/legacy for reference only"
+  },
+  "devDependencies": {
+    "jquery": "^3.8.0",
+    "jsdom": "^24.1.3"
   }
 }
