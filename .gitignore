@@ -29,3 +29,6 @@ Desktop.ini
 .env
 .env.*
 *.log
+
+# DLSU portal client scripts fetched for reverse engineering (not ours; never commit)
+research/portal-scripts/
