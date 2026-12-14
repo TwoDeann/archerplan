@@ -1,13 +1,16 @@
+using System.Diagnostics;
+using System.Reflection;
+using Microsoft.Web.WebView2.Core;
+
 namespace ArcherPlan.Desktop;
 
 static class Program
 {
-    internal const string WindowTitle = "ArcherPlan — DLSU Enlistment Companion";
+    internal const string WindowTitle = "ArcherPlan";
+    internal static readonly string Version = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "dev";
     internal static readonly uint ShowExistingMessage = RegisterWindowMessage("ArcherPlan.Desktop.ShowExisting.v1");
     private static Mutex? _singleInstance;
-    /// <summary>
-    ///  The main entry point for the application.
-    /// </summary>
+
     [STAThread]
     static void Main()
     {
@@ -18,14 +21,27 @@ static class Program
             return;
         }
 
-        // To customize application configuration such as set high DPI settings or default font,
-        // see https://aka.ms/applicationconfiguration.
         ApplicationConfiguration.Initialize();
+        if (!WebView2Available())
+        {
+            var answer = MessageBox.Show(
+                "ArcherPlan needs the Microsoft Edge WebView2 Runtime, which is missing on this PC.\n\nOpen the free Microsoft download page now? Install it, then start ArcherPlan again.",
+                "ArcherPlan needs WebView2", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (answer == DialogResult.Yes)
+                try { Process.Start(new ProcessStartInfo("https://go.microsoft.com/fwlink/p/?LinkId=2124703") { UseShellExecute = true }); } catch { }
+            return;
+        }
         Application.Run(new Form1());
 
         _singleInstance.ReleaseMutex();
         _singleInstance.Dispose();
         _singleInstance = null;
+    }
+
+    private static bool WebView2Available()
+    {
+        try { return !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString()); }
+        catch { return false; }
     }
 
     private static void FocusExistingInstance()
@@ -40,7 +56,6 @@ static class Program
                 SendMessage(handle, ShowExistingMessage, IntPtr.Zero, IntPtr.Zero);
                 return;
             }
-
             Thread.Sleep(100);
         }
     }
