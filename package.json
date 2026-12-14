@@ -1,11 +1,11 @@
 {
   "name": "archerplan",
-  "version": "0.19.21",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Local-first DLSU enlistment planning companion with conflict-aware weekly scheduling.",
   "scripts": {
-    "start": "node server.mjs",
+    "start": "node dev/mock-server.mjs",
     "check": "node tests/run.mjs",
     "test": "node tests/run.mjs",
     "clone-test": "node tests/clone_enlistment_test.mjs",

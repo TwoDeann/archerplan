@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
-const domainUrl = process.env.DOMAIN_PATH ? pathToFileURL(process.env.DOMAIN_PATH) : new URL("../../src/domain.mjs", import.meta.url);
+const domainUrl = process.env.DOMAIN_PATH ? pathToFileURL(process.env.DOMAIN_PATH) : new URL("./domain.mjs", import.meta.url);
 const { classMatches, conflictsFor, countConflicts, formatTime, minutesFromTime, normalizeTime, overlaps, parseCourseSearchQuery } = await import(domainUrl.href);
 
 const base = { id: "base", day: "Mon", start: "08:30", end: "10:00" };

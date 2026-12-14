@@ -1,0 +1,202 @@
+// ArcherPlan preview server: serves the web UI with the bridge API v2 backed
+// by invented sample data (no Archers Hub, no real student data).
+//   npm start            -> http://127.0.0.1:4173
+//   MOCK_SIGNED_IN=1     start already signed in
+//   MOCK_WINDOW=open     pretend enlistment is open now
+import http from "node:http";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { synthCatalog, rng } from "../tests/core/fixtures/synth.mjs";
+import { findConflicts } from "../src/core/schedule.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const PORT = Number(process.env.PORT || 4173);
+const TOKEN = "dev";
+const MIME = { ".html": "text/html; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".ico": "image/x-icon" };
+
+// ----------------------------------------------------------- sample world
+const year = new Date().getFullYear();
+const TERMS = [
+  { id: "154", name: `AY ${year - 1}-${year} Term 3` },
+  { id: "155", name: `AY ${year}-${year + 1} Term 1`, isCurrent: true },
+  { id: "156", name: `AY ${year}-${year + 1} Term 2` },
+  { id: "157", name: `AY ${year}-${year + 1} Term 3` }
+];
+const PROFILES = [{ id: "12345678", name: "Juan Dela Cruz", profileKey: "sample-1" }, { id: "12387654", name: "Maria Santos", profileKey: "sample-2" }];
+let session = { connected: process.env.MOCK_SIGNED_IN === "1", account: process.env.MOCK_SIGNED_IN === "1" ? PROFILES[0] : null };
+const catalogs = new Map();
+const indexed = new Map();
+const opens = new Date(Date.now() + (process.env.MOCK_WINDOW === "open" ? -60000 : 2 * 86400000));
+opens.setUTCMinutes(0, 0, 0);
+const windowState = () => (Date.now() >= opens.getTime() ? "open" : "not-open");
+const jobs = new Map();
+
+function catalogFor(term) {
+  if (!catalogs.has(term)) catalogs.set(term, synthCatalog({ termId: term, seed: Number(term) || 7, courses: 900 }));
+  return catalogs.get(term);
+}
+function savedFor(term) {
+  const c = catalogFor(term);
+  const o = c.offerings.find((x) => x.code.startsWith("NSTP")) || c.offerings[3];
+  return [o];
+}
+function curriculum() {
+  const c = catalogFor("156");
+  const r = rng(3);
+  const picks = c.courses.slice(0, 56);
+  const courses = picks.map((course, i) => {
+    const status = i < 22 ? "passed" : i < 28 ? "registered" : i === 30 ? "failed" : "not-taken";
+    return { code: course.code, name: course.name, category: "Major", credits: 3, status, eligible: status === "not-taken" || status === "failed" ? r() > 0.3 : false, grade: status === "passed" ? ["4.0", "3.5", "3.0", "2.5"][i % 4] : "", trimester: "", prerequisites: i > 34 ? [picks[i - 6].code] : [], prerequisiteText: "" };
+  });
+  return { ok: true, courses, summary: { required: 186, earned: 66, currentTermUnits: 18, completedTerms: 4 } };
+}
+
+/** ?seed=1 pre-fills a sample plan so the planner can be previewed directly. */
+function seedScript(theme = "system") {
+  const c = catalogFor("156");
+  const byCourse = new Map();
+  for (const o of c.offerings) { if (!byCourse.has(o.courseCreationId)) byCourse.set(o.courseCreationId, []); byCourse.get(o.courseCreationId).push(o); }
+  const chosen = [];
+  const items = [];
+  for (const [cid, list] of byCourse) {
+    if (items.length >= 5) break;
+    if (list.length < 6 || list[0].code.startsWith("NSTP")) continue;
+    const fit = list.filter((o) => o.slots > 0 && findConflicts([...chosen, o]).length === 0 && o.meetings.every((m) => m.day !== "Sat"));
+    if (!fit.length) continue;
+    chosen.push(fit[0]);
+    items.push({ courseCreationId: cid, code: fit[0].code, name: fit[0].name, sectionCreationId: fit[0].sectionCreationId, section: fit[0].section, backups: fit.slice(1, items.length % 2 ? 1 : 3).map((b) => ({ sectionCreationId: b.sectionCreationId, section: b.section })) });
+  }
+  const extra = [...byCourse.entries()].find(([cid, l]) => l.length > 8 && !items.some((i) => i.courseCreationId === cid));
+  if (extra) items.push({ courseCreationId: extra[0], code: extra[1][0].code, name: extra[1][0].name, sectionCreationId: "", section: "", backups: [] });
+  const now = new Date().toISOString();
+  const plan = { id: "seedplana", name: "Plan A", items, createdAt: now, updatedAt: now };
+  const termState = { version: 2, plans: [plan, { id: "seedplanb", name: "Plan B", items: [], createdAt: now, updatedAt: now }], activePlanId: plan.id, enlistPlanId: plan.id, watches: [{ id: `course:${items[1].courseCreationId}`, kind: "course", code: items[1].code, courseCreationId: items[1].courseCreationId, label: items[1].code }], window: { opensAt: "", closesAt: "" }, preferences: {}, updatedAt: now };
+  const settings = { onboarded: true, targetTermId: "156", motion: "system", theme };
+  return `<script>try{if(!localStorage.getItem("archerplan:v2:12345678:settings")){localStorage.setItem("archerplan:v2:12345678:settings",${JSON.stringify(JSON.stringify(settings))});localStorage.setItem("archerplan:v2:12345678:term:156",${JSON.stringify(JSON.stringify(termState))});localStorage.setItem("archerplan:v2:12345678:migratedV019","1");}}catch(e){}</script>`;
+}
+
+// --------------------------------------------------------------- SSE
+const clients = new Set();
+function publish(type, data) {
+  const payload = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of clients) res.write(payload);
+}
+setInterval(() => { for (const res of clients) res.write(": ping\n\n"); }, 15000);
+
+async function runIndex(term, jobId) {
+  const c = catalogFor(term);
+  const total = c.courses.length;
+  publish("catalog-progress", { term, jobId, done: 0, total, failed: 0 });
+  publish("catalog-batch", { term, jobId, courses: c.courses, offerings: [] });
+  const byCourse = new Map();
+  for (const o of c.offerings) { if (!byCourse.has(o.courseCreationId)) byCourse.set(o.courseCreationId, []); byCourse.get(o.courseCreationId).push(o); }
+  const ids = [...byCourse.keys()];
+  for (let i = 0; i < ids.length; i += 60) {
+    await new Promise((r) => setTimeout(r, 90));
+    const offerings = ids.slice(i, i + 60).flatMap((id) => byCourse.get(id));
+    publish("catalog-batch", { term, jobId, offerings });
+    publish("catalog-progress", { term, jobId, done: Math.min(total, i + 60), total, failed: 0 });
+  }
+  indexed.set(term, new Date().toISOString());
+  publish("catalog-done", { term, jobId, ok: true, indexedAt: indexed.get(term), complete: true, failed: 0 });
+  publish("log", { level: "info", message: `Catalog refreshed: ${c.offerings.length} sections (sample data)`, at: new Date().toISOString() });
+}
+
+function jobSnapshot(job) { return { ...job }; }
+async function runJob(job) {
+  const step = (phase, message) => { job.phase = phase; job.message = message; publish("auto-enlist", jobSnapshot(job)); };
+  step("warming", "Archers Hub is ready. Waiting for your window.");
+  while (jobs.get(job.termId) === job && windowState() !== "open") await new Promise((r) => setTimeout(r, 1000));
+  if (jobs.get(job.termId) !== job) return;
+  step("polling", "Your window is open. Checking the enlistment page…");
+  await new Promise((r) => setTimeout(r, 500));
+  step("submitting", `Saving ${job.items.length} class(es)…`);
+  await new Promise((r) => setTimeout(r, 700));
+  job.results = job.items.map((i, k) => ({ code: i.code, section: k === 1 && i.backups?.length ? i.backups[0].section : i.section, status: k === 1 && i.backups?.length ? "used-backup" : "saved" }));
+  job.elapsedMs = 1180; job.finishedAt = new Date().toISOString();
+  step("done", `Saved ${job.items.length} class(es) with Save & Next (sample data).`);
+}
+
+// -------------------------------------------------------------- routes
+const send = (res, status, body) => { res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
+const signedOut = { ok: false, status: "authentication-required", message: "Sign in to Archers Hub first." };
+
+async function api(req, res, url, body) {
+  const q = url.searchParams;
+  const term = q.get("term") || body.term || "";
+  const p = url.pathname;
+  if (p === "/api/health") return send(res, 200, { ok: true, version: "1.0.0-preview", mode: "dev" });
+  if (p === "/api/session") return send(res, 200, { ok: true, connected: session.connected, account: session.account, profiles: PROFILES });
+  if (p === "/api/session/sign-in" || p === "/api/session/add-account" || p === "/api/session/select") {
+    const profile = PROFILES.find((x) => x.profileKey === body.profileKey) || (p === "/api/session/add-account" ? PROFILES[1] : PROFILES[0]);
+    setTimeout(() => { session = { connected: true, account: profile }; publish("session", { connected: true, account: profile }); }, p === "/api/session/select" ? 200 : 1400);
+    return send(res, 200, { ok: true });
+  }
+  if (p === "/api/session/sign-out") { session = { connected: false, account: null }; publish("session", { connected: false }); return send(res, 200, { ok: true }); }
+  if (p === "/api/session/forget") return send(res, 200, { ok: true, profiles: PROFILES.filter((x) => x.profileKey !== body.profileKey) });
+  if (p === "/api/portal/open") return send(res, 200, { ok: true });
+  if (!session.connected && !["/api/catalog", "/api/enlistment/auto", "/api/archereye"].includes(p)) return send(res, 200, signedOut);
+  if (p === "/api/terms") return send(res, 200, { ok: true, campus: { id: "1", name: "Manila" }, current: TERMS[1], target: { ...TERMS[2], source: "enlistment" }, available: TERMS });
+  if (p === "/api/curriculum") return send(res, 200, curriculum());
+  if (p === "/api/catalog") { const c = catalogFor(term); const done = indexed.has(term); return send(res, 200, { ok: true, term: TERMS.find((t) => t.id === term), courses: done ? c.courses : [], offerings: done ? c.offerings : [], indexedAt: indexed.get(term) || null, complete: done, stale: false }); }
+  if (p === "/api/catalog/index") { const jobId = `job-${Date.now()}`; runIndex(term, jobId); return send(res, 200, { ok: true, jobId }); }
+  if (p === "/api/catalog/course") {
+    const c = catalogFor(term);
+    const r = rng(Date.now() % 1000);
+    const offerings = c.offerings.filter((o) => o.courseCreationId === q.get("course")).map((o) => (q.get("fresh") === "1" ? { ...o, slots: Math.max(0, o.slots + Math.floor(r() * 5) - 2) } : o));
+    return send(res, 200, { ok: true, course: c.courses.find((x) => x.courseCreationId === q.get("course")), offerings, fetchedAt: new Date().toISOString() });
+  }
+  if (p === "/api/cache/clear") { indexed.clear(); return send(res, 200, { ok: true }); }
+  if (p === "/api/enlistment/window") return send(res, 200, { ok: true, state: windowState(), termId: term, opensAt: term === "156" ? opens.toISOString().replace("Z", "+00:00") : null, closesAt: null, source: term === "156" ? "portal" : "none", serverOffsetMs: 0, checkedAt: new Date().toISOString() });
+  if (p === "/api/enlistment/saved") return send(res, 200, { ok: true, termId: term, authoritative: windowState() === "open", items: term === "156" ? savedFor(term) : [], checkedAt: new Date().toISOString() });
+  if (p === "/api/enlistment/preview") return send(res, 200, { ok: true, termId: term, keep: savedFor(term), add: body.items || [], warnings: [], path: "page" });
+  if (p === "/api/enlistment/save") {
+    if (windowState() !== "open") return send(res, 200, { ok: false, status: "window-closed", message: "Archers Hub has not opened enlistment for you yet." });
+    return send(res, 200, { ok: true, status: "saved", message: "Saved with Save & Next (sample data).", results: (body.items || []).map((i) => ({ code: i.code, section: i.section, status: "saved" })), path: "page", elapsedMs: 940 });
+  }
+  if (p === "/api/enlistment/auto") { const job = jobs.get(term); return send(res, 200, { ok: true, armed: !!job && !["done", "failed", "disarmed"].includes(job.phase), job: job ? jobSnapshot(job) : null }); }
+  if (p === "/api/enlistment/auto/arm") { const job = { termId: term, items: body.items || [], opensAt: body.opensAt || opens.toISOString(), phase: "armed", message: "Armed. ArcherPlan will save the moment your window opens.", attempts: 0, startedAt: new Date().toISOString() }; jobs.set(term, job); setTimeout(() => runJob(job), 400); return send(res, 200, { ok: true, job: jobSnapshot(job) }); }
+  if (p === "/api/enlistment/auto/disarm") { const job = jobs.get(term); jobs.delete(term); if (job) publish("auto-enlist", { ...job, phase: "disarmed", message: "Auto-enlist is off." }); return send(res, 200, { ok: true }); }
+  if (p === "/api/archereye") return send(res, 200, { live: false, professor: q.get("professor") });
+  if (p === "/api/discord/test" || p === "/api/discord/notify") return send(res, 200, { ok: false, status: "dev", message: "Discord isn't contacted in preview mode." });
+  if (p === "/api/flowchart/parse") return send(res, 200, { ok: true, codes: curriculum().courses.filter((c) => c.status === "not-taken").map((c) => c.code) });
+  return send(res, 404, { ok: false, status: "not-found", message: "Unknown API route" });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  try {
+    if (url.pathname === "/api/events") {
+      if (url.searchParams.get("token") !== TOKEN) { res.writeHead(403).end(); return; }
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
+      res.write(`event: hello\ndata: {}\n\n`);
+      clients.add(res);
+      req.on("close", () => clients.delete(res));
+      return;
+    }
+    if (url.pathname.startsWith("/api/")) {
+      if (req.headers["x-archerplan-token"] !== TOKEN) return send(res, 403, { ok: false, status: 403, message: "Bad token" });
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      let body = {};
+      try { body = raw ? JSON.parse(raw) : {}; } catch { }
+      if (/IS_FINAL_CONFIRM|"finalize"/i.test(raw)) return send(res, 200, { ok: false, status: "final-submit-blocked", message: "ArcherPlan only uses Save & Next." });
+      return await api(req, res, url, body);
+    }
+    const rel = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
+    const file = path.join(ROOT, rel);
+    if (!file.startsWith(ROOT) || /[\\/](\.git|node_modules|research|ArcherPlan\.Desktop)[\\/]/.test(file)) { res.writeHead(404).end(); return; }
+    let data = await readFile(file);
+    if (rel.endsWith(".html")) {
+      data = Buffer.from(String(data).replace("</head>", `<meta name="archerplan-token" content="${TOKEN}" />${url.searchParams.get("seed") === "1" ? seedScript(url.searchParams.get("theme") || "system") : ""}</head>`));
+      indexed.set("156", indexed.get("156") || (url.searchParams.get("seed") === "1" ? new Date().toISOString() : undefined));
+      if (!indexed.get("156")) indexed.delete("156");
+    }
+    res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-cache" });
+    res.end(data);
+  } catch {
+    if (!res.headersSent) res.writeHead(404).end();
+  }
+});
+server.listen(PORT, "127.0.0.1", () => console.log(`ArcherPlan preview (sample data): http://127.0.0.1:${PORT}`));
