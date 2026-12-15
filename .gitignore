@@ -32,3 +32,7 @@ Desktop.ini
 
 # DLSU portal client scripts fetched for reverse engineering (not ours; never commit)
 research/portal-scripts/
+
+# Supabase CLI state
+supabase/.temp/
+supabase/.branches/

@@ -11,7 +11,22 @@ for (const [key, category] of groups) for (const item of (data[key] || [])) {
   const status = passed ? "passed" : failed ? "failed" : registered ? "registered" : "not-taken";
   const prerequisiteText = String(item.PREREQUISITE || item.PRE_REQUISITE || item.PREREQUISITES || item.PRE_REQUISITE_COURSE || item.PREREQUISITE_COURSE || "");
   const prerequisites = [...new Set((prerequisiteText.toUpperCase().match(/\b(?:[A-Z]{2,6}\d{1,4}|[A-Z]{6,8}|[A-Z]{2,5}-[A-Z]{2,5})\b/g) || []))];
-  courses.push({ code: AP.text(item.COURSE_CODE), name: AP.text(item.COURSE_NAME), category, credits: Number(item.CREDITS || 0), status, eligible: status === "failed" || status === "not-taken", grade: String(item.GRADE_NAME ?? ""), trimester: String(item.SEMESTER_NAME || ""), prerequisites, prerequisiteText });
+  // Every requisite-like field, typed: CO_* = co-requisite, SOFT_* = soft, otherwise from (H)/(S)/(C) marks; unknown = hard.
+  const requisites = [];
+  const seenReq = new Set();
+  for (const [key, value] of Object.entries(item)) {
+    if (!/REQ/i.test(key) || /STATUS|IS_|FLAG|_ID$/i.test(key) || value == null || typeof value === "object") continue;
+    const keyType = /CO_?REQ/i.test(key) ? "C" : /SOFT/i.test(key) ? "S" : /HARD/i.test(key) ? "H" : "";
+    for (const part of String(value).split(/[,;\n/]|\band\b/i)) {
+      const mark = /\(C\)|co-?req/i.test(part) ? "C" : /\(S\)|soft/i.test(part) ? "S" : /\(H\)|hard/i.test(part) ? "H" : "";
+      for (const code of part.toUpperCase().match(/\b(?:[A-Z]{2,6}\d{1,4}[A-Z]?|[A-Z]{6,8}|[A-Z]{2,5}-[A-Z]{2,5}\d)\b/g) || []) {
+        if (seenReq.has(code) || /^(PREREQS?|COREQS?|PASSED|TAKEN|STANDING|NONE)$/.test(code) || code === AP.text(item.COURSE_CODE).toUpperCase()) continue;
+        seenReq.add(code);
+        requisites.push({ code, type: keyType || mark || "H" });
+      }
+    }
+  }
+  courses.push({ code: AP.text(item.COURSE_CODE), name: AP.text(item.COURSE_NAME), category, credits: Number(item.CREDITS || 0), status, eligible: status === "failed" || status === "not-taken", grade: String(item.GRADE_NAME ?? ""), trimester: String(item.SEMESTER_NAME || ""), prerequisites, prerequisiteText, requisites });
 }
 const currentTermUnits = courses.filter((item) => item.status === "registered").reduce((sum, item) => sum + Number(item.credits || 0), 0);
 const completedTerms = new Set(courses.filter((item) => item.status === "passed" && item.trimester).map((item) => item.trimester)).size;

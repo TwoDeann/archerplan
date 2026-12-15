@@ -8,7 +8,7 @@ import { DAYS } from "../core/schedule.mjs";
 import { EMPTY_FILTERS, activeCount, describeFilters } from "../app/filters.mjs";
 import { fmtMeetings, fmtTime, profName, slotsState } from "./format.mjs";
 import { ratingChip } from "./rating.mjs";
-import { addCourseToPlan, placeOffering } from "./plan.mjs";
+import { addCourseToPlan, placeOffering, lockBadge } from "./plan.mjs";
 
 const TIMES = ["07:30", "08:00", "09:00", "09:15", "10:00", "11:00", "12:00", "12:45", "13:00", "14:00", "14:30", "15:00", "16:00", "16:15", "17:00", "18:00", "19:00", "20:00", "21:00"];
 const SHOW = 50;
@@ -132,7 +132,7 @@ function resultsMarkup(st) {
       const item = planned.get(cid);
       const offerings = st.sort === "rating" ? [...r.offerings].sort((a, b) => (S.profInfo(b.professor)?.rank || 0) - (S.profInfo(a.professor)?.rank || 0)) : r.offerings;
       return html`<div class="fr-course">
-        <div class="fr-head"><strong>${r.course.code}</strong><span class="fr-name">${r.course.name}</span>${r.status === "failed" ? html`<span class="badge danger">Failed</span>` : ""}${item ? html`<span class="badge accent">In plan</span>` : html`<button class="btn sm ghost" data-add-course="${cid}">${icon("plus", "sm")} Add</button>`}</div>
+        <div class="fr-head"><strong>${r.course.code}</strong><span class="fr-name">${r.course.name}</span>${r.status === "failed" ? html`<span class="badge danger">Failed</span>` : r.status === "locked" ? lockBadge(r.course.code) : ""}${item ? html`<span class="badge accent">In plan</span>` : html`<button class="btn sm ghost" data-add-course="${cid}">${icon("plus", "sm")} Add</button>`}</div>
         <div class="fr-sections">${offerings.slice(0, 12).map((o) => {
           const slots = slotsState(o);
           const placed = item?.sectionCreationId === String(o.sectionCreationId);

@@ -12,7 +12,8 @@ ArcherPlan is a Windows app for DLSU students: plan next term's classes from you
 - **Courses.** Instant search over every course and section of the term (`online`, `open`, `tth`, `after:9`, `before:3pm`, `prof:santos`, `ccprog1 s11`).
 - **Watchlist.** Watch a course, all courses in a plan, or a whole search. ArcherPlan re-checks every few minutes and tells you in the app, in Windows and on Discord when slots are added, a full class opens, or a new section appears.
 - **Professor ratings.** ArcherEye's public reviews are mirrored daily and matched locally, so every section shows a "would take again" rating; click it for leniency, DL attainability and workload.
-- **Progress.** Curriculum standing, what you can take next term, a graduation check, and flowchart import.
+- **ArcherBot.** Ask for a whole schedule ("fully online", "21 units, mostly majors", "majors only, Mon–Fri 9 to 4"), open sections, or how delayed you are. Drafts come from your real curriculum and the live catalog, respect prerequisites and your saved classes, and are added as a new plan, never over an existing one.
+- **Progress.** Curriculum standing with hard/soft/co-requisites, what you can take next term (and what's locked and why), a graduation check that counts your longest prerequisite chain, and flowchart import.
 - **Share plans.** Copy a share code (one line) or an image of your week. Friends paste the code into ArcherPlan to get your plan; it also moves a plan to another PC.
 - **Updates itself.** When a new version is out, ArcherPlan tells you and updates in one click.
 - **Multiple accounts.** Friends can each sign in with their own Archers Hub account on the same PC; everything is kept per account.
@@ -57,6 +58,7 @@ npm run package   # self-contained single-file EXE + SHA-256 in release/
 - ArcherPlan never asks for or stores your password; you sign in on the Archers Hub page itself. Each account gets its own WebView2 profile.
 - Plans and settings live on this PC (`%LOCALAPPDATA%\ArcherPlan`), scoped per account and per term. Classes are cached per term so they load instantly next time.
 - The local API only answers this app (random per-launch token, loopback only).
+- ArcherBot sends only your question and a short summary of your courses (codes, units, what's still needed) to ArcherPlan's server, which asks a language model to read the request. No name, ID number, password or session goes with it. The model key lives on the server, never in the app.
 - ArcherPlan only uses Save & Next. Any request containing Final Submit is refused.
 
 Release notes: [CHANGELOG.md](CHANGELOG.md).

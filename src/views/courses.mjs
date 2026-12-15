@@ -5,7 +5,7 @@ import * as S from "../app/store.mjs";
 import { search, GROUP_LABELS } from "../core/search.mjs";
 import { termLabel } from "../core/terms.mjs";
 import { relativeTime } from "../core/time.mjs";
-import { addCourseToPlan } from "./plan.mjs";
+import { addCourseToPlan, lockBadge } from "./plan.mjs";
 import { addItem } from "../core/plan.mjs";
 import { fmtMeetings, profName, roomText, slotsState } from "./format.mjs";
 import { ratingChip } from "./rating.mjs";
@@ -86,7 +86,7 @@ function resultsMarkup(s) {
     const inPlan = planned.has(id);
     return html`<tr class="course-line" data-action="expand" data-id="${id}" style="cursor:pointer" aria-expanded="${expanded}">
       <td style="width:28px;padding-right:0">${icon(expanded ? "chevronDown" : "chevronRight", "sm")}</td>
-      <td class="code">${course.code}${status === "failed" ? html` <span class="badge danger">Failed</span>` : ""}</td>
+      <td class="code">${course.code}${status === "failed" ? html` <span class="badge danger">Failed</span>` : status === "locked" ? html` ${lockBadge(course.code)}` : ""}</td>
       <td class="wrap">${course.name}</td>
       <td class="num">${offerings.length}</td>
       <td class="num" style="${open ? "" : "color:var(--danger)"}">${open ? `${open} open` : "All full"}</td>

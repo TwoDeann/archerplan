@@ -1,0 +1,6 @@
+project_id = "yaopqemgjttfznqqomij"
+
+[functions.archerbot]
+# The app authenticates with the project's publishable key, which isn't a JWT.
+# The function does its own validation and per-install / per-IP rate limiting.
+verify_jwt = false

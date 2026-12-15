@@ -1,5 +1,7 @@
-## 1.2.0 — share plans, in-app updates
+## 1.2.0 — ArcherBot, prerequisite-aware progress, share plans, in-app updates
 
+- **ArcherBot.** A schedule assistant in the sidebar. Ask for a whole schedule ("full online", "21 units, mostly majors", "majors I haven't taken, Mon–Fri 9 to 4"), for sections ("any fully online GEs with slots?"), or "how delayed am I?". Drafts are built by ArcherPlan itself from your curriculum and the live catalog (prerequisites met, no clashes, your saved classes kept) and are added as a **new plan**; your existing plans are never changed. It only answers DLSU schedule and planning questions.
+- **Prerequisites done properly.** Hard (must pass), soft (must have taken, even if failed) and co-requisites (same term) are read from your curriculum. Courses you can't take yet show a "Needs …" lock in search and Progress, and the graduation check now counts your longest prerequisite chain, not just units.
 - **Share a plan.** Plan → Share → Copy share code gives one line to paste in Discord or Messenger. A friend pastes it anywhere in ArcherPlan to preview it and add it as a new plan (same term: sections and backups included; other term: just the courses). Only your first name goes into the code. Also works to move a plan to another PC.
 - **Share as an image.** Copy or save your week as a clean PNG.
 - **Updates.** ArcherPlan checks GitHub for a new version at launch and every 6 hours, shows "Update to x.y.z" in the sidebar (plus a Windows notification when it's in the background), and updates in one click: it downloads the new EXE, checks its SHA-256, swaps it in place and restarts. Plans, sign-ins and auto-enlist carry over. Updating is blocked while auto-enlist is about to run.

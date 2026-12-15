@@ -73,6 +73,7 @@ export const api = {
   disarm: (term) => request("/api/enlistment/auto/disarm", { method: "POST", body: { term } }),
   archerEye: (refresh = false) => request(`/api/archereye${q({ refresh: refresh ? 1 : "" })}`, { timeoutMs: 60000 }),
   refreshCourses: (term, courseIds) => request("/api/catalog/refresh", { method: "POST", body: { term, courseIds }, timeoutMs: 150000 }),
+  archerBot: (messages, context) => request("/api/archerbot", { method: "POST", body: { messages, context }, timeoutMs: 35000 }),
   notify: (title, message) => request("/api/notify", { method: "POST", body: { title, message }, timeoutMs: 5000 }),
   update: () => request("/api/update", { timeoutMs: 5000 }),
   checkUpdate: () => request("/api/update/check", { method: "POST", body: {}, timeoutMs: 20000 }),

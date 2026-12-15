@@ -23,6 +23,7 @@ internal sealed class ApiServer
     private readonly CatalogService _catalog;
     private readonly EventHub _events;
     private readonly ArcherEyeService _archerEye;
+    private readonly ArcherBotClient _archerBot = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly CancellationToken _shutdown;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, JsonElement> _curriculum = new();
@@ -252,6 +253,11 @@ internal sealed class ApiServer
                 return;
             case "/api/update/install":
                 await WriteAsync(context, UpdateResult(Updates?.Install()));
+                return;
+
+            case "/api/archerbot":
+                if (method != "POST") { await WriteAsync(context, Bad("post-only", "Use POST."), 405); return; }
+                await WriteAsync(context, await _archerBot.AskAsync(input, _shutdown));
                 return;
 
             case "/api/notify":

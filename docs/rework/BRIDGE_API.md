@@ -94,6 +94,7 @@ AutoJob = { termId: string, items: PlanItem[], opensAt?: string, phase: "armed"|
 | POST | `/api/update/install` | `{}` | same; downloads, verifies SHA-256, swaps the EXE in place, restarts (refused while auto-enlist is about to run) |
 | POST | `/api/discord/test` | `{ webhookUrl, content, allowed_mentions? }` | `{ ok }` |
 | POST | `/api/flowchart/parse` | `{ fileName, contentType, data /* base64 */ }` | existing FlowchartParser result |
+| POST | `/api/archerbot` | `{ messages: [{ role: user\|assistant, content }] (last 8), context: string (≤ 8000) }` | `{ ok, command: { intent, reply, schedule, search }, tier: free\|paid, model }` or `{ ok: false, status: rate-limited\|busy\|unavailable\|offline\|timeout, message }`. The host forwards to the `archerbot` Supabase Edge Function with the publishable key and a random install id; the UI validates the command again (`core/archerbot.mjs`) |
 | GET | `/api/archereye` | `refresh=1?` | `{ ok, syncedAt, count, rows: Review[] }`: the host's mirror of ArcherEye's public reviews (disk cache, refreshed in the background after 12 h); the UI aggregates and matches names locally (`src/core/ratings.mjs`) |
 
 ## Events summary

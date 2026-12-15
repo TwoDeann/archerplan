@@ -465,6 +465,13 @@ function renderBackups(s, item) {
   </div>`;
 }
 
+/** "Needs CSARCH1" badge for a course whose prerequisites aren't met yet. */
+export function lockBadge(code) {
+  const c = S.progress()?.byCode.get(String(code).toUpperCase().replace(/[^A-Z0-9-]/g, ""));
+  const needs = (c?.missing || []).map((m) => `${m.code}${m.type === "S" ? " (taken)" : m.type === "C" ? " (with)" : ""}`);
+  return html`<span class="badge warn" title="Prerequisite not met: ${needs.join(", ") || "see Progress"}">${icon("lock", "sm")} ${needs.length ? `Needs ${needs[0].replace(/ \(.*\)$/, "")}${needs.length > 1 ? ` +${needs.length - 1}` : ""}` : "Locked"}</span>`;
+}
+
 // --------------------------------------------------------------- typeahead
 // Defaults to the student's remaining curriculum (not taken yet or failed);
 // one click widens it to every course offered.
@@ -488,7 +495,8 @@ function createTypeahead(input) {
     const filters = scope === "curriculum" ? { curriculum, curriculumMode: "only" } : { curriculum };
     const res = search(s.catalog.index, text, { limit: text ? 10 : 40, filters });
     results = res.courses;
-    if (!text) results = [...results].sort((a, b) => (a.status === "failed" ? 0 : 1) - (b.status === "failed" ? 0 : 1) || a.course.code.localeCompare(b.course.code)).slice(0, 12);
+    const rank = (r) => (r.status === "failed" ? 0 : r.status === "locked" ? 2 : 1);
+    results = text ? [...results].sort((a, b) => (rank(a) === 2) - (rank(b) === 2)) : [...results].sort((a, b) => rank(a) - rank(b) || a.course.code.localeCompare(b.course.code)).slice(0, 12);
     if (!pop) {
       pop = document.createElement("div");
       pop.className = "popover typeahead";
@@ -509,7 +517,7 @@ function createTypeahead(input) {
     const headRow = curriculum.size ? html`<div class="ta-head"><div class="segmented" role="group" aria-label="Search in"><button type="button" data-scope="curriculum" aria-pressed="${scope === "curriculum"}">My curriculum</button><button type="button" data-scope="all" aria-pressed="${scope === "all"}">All</button></div><button type="button" class="ta-find" data-find>${icon("sliders", "sm")} Filters</button></div>` : html`<div class="ta-head"><span class="menu-label">Courses</span><button type="button" class="ta-find" data-find>${icon("sliders", "sm")} Filters</button></div>`;
     const rows = results.map((r, i) => {
       const inPlan = planned.has(String(r.course.courseCreationId));
-      return html`<div class="menu-item ta-row" role="option" data-i="${i}" aria-selected="${i === active}" id="ta-${i}"><strong class="ta-code">${r.course.code}</strong><span class="ta-name">${r.course.name}</span>${r.status === "failed" ? html`<span class="badge danger" title="You failed this before">Failed</span>` : ""}<span class="meta">${inPlan ? "In plan" : plural(r.offerings.length, "section")}</span></div>`;
+      return html`<div class="menu-item ta-row" role="option" data-i="${i}" aria-selected="${i === active}" id="ta-${i}"><strong class="ta-code">${r.course.code}</strong><span class="ta-name">${r.course.name}</span>${r.status === "failed" ? html`<span class="badge danger" title="You failed this before">Failed</span>` : r.status === "locked" ? lockBadge(r.course.code) : ""}<span class="meta">${inPlan ? "In plan" : plural(r.offerings.length, "section")}</span></div>`;
     });
     const empty = loading ? (s.catalog.progress?.running ? "Still loading the course list…" : "The course list isn't loaded yet.")
       : text ? (scope === "curriculum" ? `Nothing in your curriculum matches "${text}"` : `No course matches "${text}"`)

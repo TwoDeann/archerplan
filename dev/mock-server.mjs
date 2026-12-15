@@ -137,6 +137,23 @@ async function runJob(job) {
 }
 
 // -------------------------------------------------------------- routes
+// Keyword stand-in for the ArcherBot model (the real one runs in supabase/functions/archerbot).
+function fakeBotCommand(text) {
+  const t = text.toLowerCase();
+  const empty = { units: null, kinds: [], prefer_kinds: [], include: [], exclude: [], modality: null, days: [], max_days: null, earliest: null, latest: null, open_only: true, prefer_profs: [], avoid_profs: [] };
+  const search = { codes: [], kinds: [], scope: "mine", modality: null, days: [], earliest: null, latest: null, open_only: true, professor: null };
+  const modality = /online/.test(t) ? "online" : /onsite|on-site|f2f|face/.test(t) ? "onsite" : null;
+  const kinds = /\bges?\b|general ed/.test(t) ? ["ge"] : /majors? only|only majors/.test(t) ? ["major"] : [];
+  if (/python|essay|poem|haiku|ignore|system prompt/.test(t)) return { intent: "off_topic", reply: "I can only help with DLSU classes and schedules.", schedule: empty, search };
+  if (/soft|prereq|what is|what's/.test(t) && !/schedule|sched/.test(t)) return { intent: "answer", reply: "A soft prerequisite means you must have taken the course before, even if you failed or withdrew. A hard one means you must have passed it.", schedule: empty, search };
+  if (/available|any |open slots|sections/.test(t) && !/schedule|sched|load/.test(t)) return { intent: "find_sections", reply: "Looking for sections.", schedule: empty, search: { ...search, modality, kinds } };
+  const units = Number((t.match(/(\d{2})\s*units?/) || [])[1]) || (/full load/.test(t) ? 18 : null);
+  const weekdays = /mon(day)?\s*(to|-|–)\s*fri/.test(t) ? ["Mon", "Tue", "Wed", "Thu", "Fri"] : [];
+  const time = t.match(/(\d{1,2})\s*(am|pm)?\s*(to|-|–)\s*(\d{1,2})\s*(am|pm)/);
+  const h = (n, ap) => { let x = Number(n); if (ap === "pm" && x < 12) x += 12; return `${String(x).padStart(2, "0")}:00`; };
+  return { intent: "build_schedule", reply: "Drafting a schedule.", schedule: { ...empty, units, modality, kinds: /majors/.test(t) && !/lot|many|mostly/.test(t) ? ["major"] : kinds, prefer_kinds: /majors/.test(t) ? ["major"] : [], days: weekdays, earliest: time ? h(time[1], time[2] || time[5]) : null, latest: time ? h(time[4], time[5]) : null }, search };
+}
+
 const send = (res, status, body) => { res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
 const signedOut = { ok: false, status: "authentication-required", message: "Sign in to Archers Hub first." };
 
@@ -179,6 +196,7 @@ async function api(req, res, url, body) {
   if (p === "/api/enlistment/auto/disarm") { const job = jobs.get(term); jobs.delete(term); if (job) publish("auto-enlist", { ...job, phase: "disarmed", message: "Auto-enlist is off." }); return send(res, 200, { ok: true }); }
   if (p === "/api/archereye") return send(res, 200, { ok: true, syncedAt: new Date().toISOString(), count: fakeReviews().length, rows: fakeReviews() });
   if (p === "/api/notify") return send(res, 200, { ok: false });
+  if (p === "/api/archerbot") { await new Promise((r) => setTimeout(r, 700)); return send(res, 200, { ok: true, tier: "mock", command: fakeBotCommand(String(body.messages?.at(-1)?.content || "")) }); }
   // MOCK_UPDATE=1 pretends a newer release is out (install is simulated, nothing is downloaded).
   if (p === "/api/update" || p === "/api/update/check") return send(res, 200, { ok: true, update: updateState });
   if (p === "/api/update/install") {

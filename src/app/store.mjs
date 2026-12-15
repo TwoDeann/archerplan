@@ -7,6 +7,7 @@ import { sortTerms, compareTerms, termLabel } from "../core/terms.mjs";
 import { createPlan, resolvePlan, toEnlistItems, validatePlan, createHistory } from "../core/plan.mjs";
 import { snapshot, diffSnapshots, describeChange, discordPayload, refreshScope, isImportant } from "../core/watch.mjs";
 import { buildRatings } from "../core/ratings.mjs";
+import { analyzeProgress } from "../core/progress.mjs";
 import { remainingCurriculum, resolveFilters } from "./filters.mjs";
 import { postWindow } from "./frame.mjs";
 import { toast, confirmDialog } from "../ui/dom.mjs";
@@ -68,7 +69,7 @@ let state = {
   auto: { armed: false, job: null, loaded: false },
   curriculum: { loading: false, data: null, error: "" },
   log: [],
-  view: typeof location !== "undefined" && ["plan", "enlist", "courses", "watch", "progress", "settings"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "plan",
+  view: typeof location !== "undefined" && ["plan", "enlist", "courses", "watch", "progress", "bot", "settings"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "plan",
   selectedCourseId: "",
   hoverOfferingId: "",
   settleId: "",
@@ -520,10 +521,20 @@ export async function loadCurriculum(force = false) {
 }
 
 // ---------------------------------------------------------- search context
-let remainingMemo = { data: undefined, value: new Map() };
-/** Curriculum courses still to take (code -> "not-taken" | "failed"). */
+let progressMemo = { key: [], value: null };
+/** Prerequisite-aware curriculum analysis (available / locked / delay), memoized. */
+export function progress(s = state) {
+  const key = [s.curriculum.data, s.settings.degreeYears, s.settings.maxUnits];
+  if (!progressMemo.value || key.some((k, i) => k !== progressMemo.key[i])) {
+    progressMemo = { key, value: s.curriculum.data ? analyzeProgress(s.curriculum.data, { degreeYears: Number(s.settings.degreeYears) || 4, maxLoad: Number(s.settings.maxUnits) || 21 }) : null };
+  }
+  return progressMemo.value;
+}
+let remainingMemo = { analysis: undefined, value: new Map() };
+/** Curriculum courses still to take (code -> "not-taken" | "failed" | "locked"). */
 export function remaining(s = state) {
-  if (remainingMemo.data !== s.curriculum.data) remainingMemo = { data: s.curriculum.data, value: remainingCurriculum(s.curriculum.data) };
+  const analysis = progress(s);
+  if (remainingMemo.analysis !== analysis) remainingMemo = { analysis, value: remainingCurriculum(null, analysis) };
   return remainingMemo.value;
 }
 /** Turns stored filters into search filters for the current plan and curriculum. */
@@ -698,12 +709,12 @@ export async function selectAccount(profileKey) { storage.flush(); const res = a
 export async function signOut() { storage.flush(); await api.signOut(); await refreshSession(); }
 export async function forgetAccount(profileKey) { const res = await api.forgetAccount(profileKey); if (res.ok) setState((s) => ({ session: { ...s.session, profiles: res.profiles || s.session.profiles.filter((p) => p.profileKey !== profileKey) } })); }
 
-const VIEW_NAMES = ["plan", "enlist", "courses", "watch", "progress", "settings"];
+const VIEW_NAMES = ["plan", "bot", "enlist", "courses", "watch", "progress", "settings"];
 export function navigate(view) {
   if (!VIEW_NAMES.includes(view) || state.view === view) return;
   setState({ view });
   try { globalThis.history.replaceState(null, "", `#${view}`); } catch { }
-  if (view === "progress") loadCurriculum();
+  if (view === "progress" || view === "bot") loadCurriculum();
   if (view === "watch") markWatchesSeen();
 }
 export function initialView() {

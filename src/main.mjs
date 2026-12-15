@@ -13,6 +13,7 @@ import { mountCourses } from "./views/courses.mjs";
 import { mountWatch } from "./views/watch.mjs";
 import { mountProgress } from "./views/progress.mjs";
 import { mountSettings } from "./views/settings.mjs";
+import { mountBot } from "./views/bot.mjs";
 import { renderOnboarding } from "./views/onboarding.mjs";
 import { openGenerator } from "./views/generator.mjs";
 import { openImport } from "./views/share.mjs";
@@ -24,10 +25,11 @@ const VIEWS = {
   courses: { label: "Courses", icon: "book", mount: mountCourses },
   watch: { label: "Watchlist", icon: "bell", mount: mountWatch },
   progress: { label: "Progress", icon: "cap", mount: mountProgress },
+  bot: { label: "ArcherBot", icon: "sparkle", mount: mountBot },
   settings: { label: "Settings", icon: "sliders", mount: mountSettings }
 };
-const ORDER = ["plan", "enlist", "courses", "watch", "progress", "settings"];
-const NAV = ["plan", "enlist", "courses", "watch", "progress"];
+const ORDER = ["plan", "bot", "enlist", "courses", "watch", "progress", "settings"];
+const NAV = ["plan", "bot", "enlist", "courses", "watch", "progress"];
 
 // Windows caption glyphs (Segoe Fluent Icons on 11, MDL2 Assets on 10).
 const CAPTION = html`<div class="caption" id="caption" role="group" aria-label="Window">
@@ -116,7 +118,7 @@ function sidebarMarkup(s) {
       ${enlistCard(s)}
       <div class="sb-account-row">
         ${account ? html`<button class="sb-account" id="account-button" aria-haspopup="menu" title="${account.name || account.id}"><span class="avatar">${initials(account.name)}</span><span class="nav-label ellipsis">${account.name || account.id}</span></button>` : html`<span class="grow"></span>`}
-        <button class="sb-icon" data-nav="settings" aria-current="${s.view === "settings" ? "page" : "false"}" aria-label="Settings" title="Settings · Alt+6">${icon("sliders")}</button>
+        <button class="sb-icon" data-nav="settings" aria-current="${s.view === "settings" ? "page" : "false"}" aria-label="Settings" title="Settings · Alt+${ORDER.indexOf("settings") + 1}">${icon("sliders")}</button>
       </div>
     </div>`;
 }
@@ -252,6 +254,7 @@ function openPalette() {
     { label: "Find classes", hint: "Plan", run: () => { S.navigate("plan"); setTimeout(() => mounted.instance?.openFinder?.(), 50); } },
     { label: "Auto-arrange", hint: "Plan", run: () => { S.navigate("plan"); setTimeout(openGenerator, 50); } },
     { label: "Auto-enlist", hint: "Enlist", run: () => S.navigate("enlist") },
+    { label: "Ask ArcherBot", hint: "Assistant", run: () => S.navigate("bot") },
     { label: "Import a plan", hint: "Plan", run: () => { S.navigate("plan"); setTimeout(() => openImport(), 50); } },
     { label: "Check for updates", hint: "App", run: async () => { const u = await S.checkForUpdate(); if (u && !u.available) toast({ title: "ArcherPlan is up to date", tone: "success", timeout: 2500 }); } },
     { label: "Refresh classes", hint: "Courses", run: () => S.startIndex(S.getState().termId, { force: true }) },
@@ -299,7 +302,7 @@ document.addEventListener("keydown", (event) => {
   const s = S.getState();
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); openPalette(); return; }
   if (s.phase !== "ready") return;
-  if (event.altKey && /^[1-6]$/.test(event.key)) { event.preventDefault(); S.navigate(ORDER[Number(event.key) - 1]); return; }
+  if (event.altKey && /^[1-7]$/.test(event.key)) { event.preventDefault(); S.navigate(ORDER[Number(event.key) - 1]); return; }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && s.view === "plan") { event.preventDefault(); mounted.instance?.focusAdd?.(); return; }
   if (typing || document.querySelector(".scrim")) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !event.shiftKey) { event.preventDefault(); S.undo(); }

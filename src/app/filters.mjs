@@ -2,16 +2,19 @@
 // and search-based watches. Stored filters are plain JSON; `resolveFilters`
 // turns them into what core/search.mjs understands.
 import { conflictsWith } from "../core/schedule.mjs";
+import { analyzeProgress } from "../core/progress.mjs";
 
 export const EMPTY_FILTERS = Object.freeze({ scope: "curriculum", modality: "", professor: "", section: "", days: [], earliest: "", latest: "", slots: "", fits: false });
 
-/** Curriculum courses you can still take: code -> "not-taken" | "failed". */
-export function remainingCurriculum(curriculumData) {
+/**
+ * Curriculum courses still needed: code -> "not-taken" | "failed" | "locked"
+ * ("locked" = a prerequisite isn't met yet; see core/progress.mjs).
+ */
+export function remainingCurriculum(curriculumData, analysis = null) {
   const out = new Map();
-  for (const c of curriculumData?.courses || []) {
-    const code = String(c.code || "").toUpperCase().replace(/\s+/g, "");
-    if (code && (c.status === "not-taken" || c.status === "failed")) out.set(code, c.status);
-  }
+  const a = analysis || (curriculumData ? analyzeProgress(curriculumData) : null);
+  if (!a) return out;
+  for (const c of [...a.available, ...a.locked]) out.set(c.code, c.state === "locked" ? "locked" : c.status === "failed" ? "failed" : "not-taken");
   return out;
 }
 
