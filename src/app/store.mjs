@@ -8,8 +8,34 @@ import { createPlan, resolvePlan, toEnlistItems, validatePlan, createHistory } f
 import { snapshot, diffSnapshots, describeChange, discordPayload } from "../core/watch.mjs";
 import { toast } from "../ui/dom.mjs";
 
-const kv = localStorageAdapter();
+const V2 = "archerplan:v2:";
+const localKv = localStorageAdapter();
+let mirrorTimer = null;
+function mirrorState({ keepalive = false } = {}) {
+  clearTimeout(mirrorTimer);
+  mirrorTimer = null;
+  const keys = {};
+  for (const key of localKv.keys()) if (key.startsWith(V2) && !key.endsWith(".corrupt")) keys[key] = localKv.get(key);
+  api.saveState({ version: 1, savedAt: new Date().toISOString(), keys }, { keepalive });
+}
+// localStorage is the fast path; every change is mirrored to disk by the host
+// (debounced) so plans survive a port change or a WebView2 cache reset.
+const kv = {
+  ...localKv,
+  set: (key, value) => { localKv.set(key, value); if (key.startsWith(V2)) { clearTimeout(mirrorTimer); mirrorTimer = setTimeout(mirrorState, 800); } },
+  remove: (key) => { localKv.remove(key); if (key.startsWith(V2)) { clearTimeout(mirrorTimer); mirrorTimer = setTimeout(mirrorState, 800); } }
+};
 export const storage = createStore(kv);
+
+async function hydrateFromHost() {
+  if (localKv.get(`${V2}index`)) return;
+  const res = await api.loadState();
+  const keys = res?.ok && res.state?.keys;
+  if (!keys || typeof keys !== "object") return;
+  let restored = 0;
+  for (const [key, value] of Object.entries(keys)) if (key.startsWith(V2) && typeof value === "string" && localKv.get(key) === null) { localKv.set(key, value); restored++; }
+  if (restored) console.info(`ArcherPlan: restored ${restored} saved item(s) from disk.`);
+}
 const history = createHistory(80);
 
 const ACTIVE_PHASES = new Set(["armed", "warming", "polling", "submitting", "retrying"]);
@@ -96,6 +122,7 @@ export async function start() {
   applyAppearance(state.settings);
   const health = await api.health();
   setState({ mode: health.mode || "desktop", version: health.version || "" });
+  await hydrateFromHost();
   events = connectEvents({ onStatus: (status) => setState({ connection: status }) });
   events.on("hello", () => { if (state.phase !== "boot") refreshSession(); });
   events.on("session", () => refreshSession());
@@ -117,7 +144,7 @@ export async function start() {
     if (event.type === "quota") toast({ title: "Couldn't save your plan", message: "Browser storage is full. Export your plan from Settings to keep a copy.", tone: "error" });
     if (event.type === "corrupt") toast({ title: "A saved plan was damaged", message: "ArcherPlan kept a backup copy and started that term fresh.", tone: "warn" });
   });
-  window.addEventListener("beforeunload", () => storage.flush());
+  window.addEventListener("beforeunload", () => { storage.flush(); if (mirrorTimer) mirrorState({ keepalive: true }); });
   await refreshSession();
 }
 

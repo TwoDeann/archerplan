@@ -15,9 +15,8 @@ export function mountCourses(root) {
   root.innerHTML = String(html`<div class="page">
     <div class="page-head" id="courses-head"></div>
     <div style="display:flex;flex-direction:column;gap:10px">
-      <div class="search-input">${icon("search")}<input class="input" id="catalog-q" style="height:38px;font-size:14px" placeholder="Search code, name, professor, section…" autocomplete="off" spellcheck="false" value="${local.query}" aria-describedby="catalog-hint" /></div>
+      <div class="search-input large">${icon("search")}<input class="input" id="catalog-q" placeholder="Search" title="Try: online, open, tth, after:9, before:3pm, prof:santos, ccprog1 s11" autocomplete="off" spellcheck="false" value="${local.query}" /></div>
       <div class="filters-bar" id="catalog-filters"></div>
-      <p class="faint" id="catalog-hint" style="font-size:12px">Tips: <kbd>online</kbd> <kbd>open</kbd> <kbd>mon</kbd> <kbd>tth</kbd> <kbd>after:9</kbd> <kbd>before:3pm</kbd> <kbd>prof:santos</kbd>, or a section like <kbd>ccprog1 s11</kbd>.</p>
     </div>
     <div id="catalog-results"></div>
   </div>`);
@@ -31,16 +30,16 @@ export function mountCourses(root) {
     "open-only": () => { local.openOnly = !local.openOnly; update(S.getState()); },
     "curriculum-only": () => { local.curriculumOnly = !local.curriculumOnly; if (local.curriculumOnly) S.loadCurriculum(); update(S.getState()); },
     expand: (e, el) => { const id = el.dataset.id; local.expanded.has(id) ? local.expanded.delete(id) : local.expanded.add(id); update(S.getState()); },
-    add: (e, el) => { e.stopPropagation(); const c = S.courseInfo(el.dataset.id); if (c) { addCourseToPlan(c, { select: true }); toast({ title: `${c.code} added to ${S.activePlan().name}`, action: { label: "Open planner", run: () => S.navigate("plan") }, tone: "success", timeout: 3500 }); } },
+    add: (e, el) => { e.stopPropagation(); const c = S.courseInfo(el.dataset.id); if (c) { addCourseToPlan(c, { select: true }); toast({ title: `Added ${c.code}`, action: { label: "Plan", run: () => S.navigate("plan") }, tone: "success", timeout: 3000 }); } },
     "add-section": (e, el) => {
       const s = S.getState();
       const o = s.catalog.byId.get(el.dataset.oid);
       if (!o) return;
       S.mutatePlan((p) => addItem(p, o));
       S.setState({ selectedCourseId: String(o.courseCreationId) });
-      toast({ title: `${o.code} ${o.section} placed in ${S.activePlan().name}`, action: { label: "Open planner", run: () => S.navigate("plan") }, tone: "success", timeout: 3500 });
+      toast({ title: `Placed ${o.code} ${o.section}`, action: { label: "Plan", run: () => S.navigate("plan") }, tone: "success", timeout: 3000 });
     },
-    watch: (e, el) => { const c = S.courseInfo(el.dataset.id); if (c) { S.addWatch({ id: `course:${c.courseCreationId}`, kind: "course", code: c.code, courseCreationId: String(c.courseCreationId), label: c.code }); toast({ title: `Watching ${c.code}`, tone: "success", timeout: 2500 }); } },
+    watch: (e, el) => { const c = S.courseInfo(el.dataset.id); if (c) { S.addWatch({ id: `course:${c.courseCreationId}`, kind: "course", code: c.code, courseCreationId: String(c.courseCreationId), label: c.code }); toast({ title: `Watching ${c.code}`, tone: "success", timeout: 2000 }); } },
     more: () => { local.limit += 40; update(S.getState()); },
     refresh: () => S.startIndex(S.getState().termId, { force: true })
   });
@@ -56,14 +55,14 @@ export function mountCourses(root) {
 function headMarkup(s) {
   const c = s.catalog;
   const status = c.progress?.running ? html`<span class="chip"><span class="spinner"></span> Loading ${c.progress.total ? html`<span class="num">${c.progress.done}/${c.progress.total}</span>` : "…"}</span>`
-    : c.indexedAt ? html`<span class="faint" style="font-size:12px">Updated ${relativeTime(c.indexedAt)}</span><button class="btn ghost sm" data-action="refresh">${icon("refresh", "sm")} Refresh</button>` : "";
-  return html`<div><h1>Courses</h1><p>Every class offered in ${termLabel(S.targetTerm(s))}: <span class="num">${c.courses.size.toLocaleString()}</span> courses, <span class="num">${c.byId.size.toLocaleString()}</span> sections.</p></div><div class="btn-group">${status}</div>`;
+    : c.indexedAt ? html`<button class="btn ghost sm" data-action="refresh" title="Updated ${relativeTime(c.indexedAt)}">${icon("refresh", "sm")} Refresh</button>` : "";
+  return html`<div><h1>Courses</h1><p class="muted">${termLabel(S.targetTerm(s))} · <span class="num">${c.courses.size.toLocaleString()}</span> courses</p></div><div class="btn-group">${status}</div>`;
 }
 
 function filtersMarkup(s) {
   const groups = [["", "All"], ["ge", "GE"], ["lc", "Lasallian"], ["misc", "PE · NSTP"], ["other", "Major & others"]];
   return html`<div class="segmented" role="group" aria-label="Course group">${groups.map(([v, l]) => html`<button aria-pressed="${local.group === v}" data-action="group" data-value="${v}" title="${v ? GROUP_LABELS[v] : "All courses"}">${l}</button>`)}</div>
-    <button class="chip ${local.openOnly ? "accent" : ""}" aria-pressed="${local.openOnly}" data-action="open-only">Open slots only</button>
+    <button class="chip ${local.openOnly ? "accent" : ""}" aria-pressed="${local.openOnly}" data-action="open-only">Open</button>
     <button class="chip ${local.curriculumOnly ? "accent" : ""}" aria-pressed="${local.curriculumOnly}" data-action="curriculum-only">In my curriculum</button>`;
 }
 
@@ -71,12 +70,12 @@ function resultsMarkup(s) {
   const c = s.catalog;
   if (!c.byId.size && !c.courses.size) {
     if (c.progress?.running || !c.loaded) return html`<div class="table-wrap">${[0, 1, 2, 3, 4, 5].map(() => html`<div style="display:flex;gap:16px;padding:12px 14px;border-bottom:1px solid var(--line)"><span class="skeleton" style="width:90px;height:14px"></span><span class="skeleton" style="flex:1;height:14px"></span><span class="skeleton" style="width:60px;height:14px"></span></div>`)}</div>`;
-    return html`<div class="empty">${icon("book")}<h3>No classes loaded yet</h3><p>${c.error || "ArcherPlan reads the course list from Archers Hub."}</p><button class="btn" data-action="refresh">${icon("refresh", "sm")} Load classes</button></div>`;
+    return html`<div class="empty">${icon("book")}<h3>No classes loaded</h3>${c.error ? html`<p>${c.error}</p>` : ""}<button class="btn" data-action="refresh">Load classes</button></div>`;
   }
   const curriculum = local.curriculumOnly && s.curriculum.data?.courses ? new Set(s.curriculum.data.courses.map((x) => String(x.code).toUpperCase())) : null;
   const result = search(c.index, local.query, { limit: local.limit, filters: { group: local.group, openOnly: local.openOnly, curriculum, curriculumMode: curriculum ? "only" : "" } });
   const planned = new Set((S.activePlan(s)?.items || []).map((i) => i.courseCreationId));
-  if (!result.courses.length) return html`<div class="empty">${icon("search")}<h3>Nothing matches</h3><p>${local.query ? `No course or section matches "${local.query}" with these filters.` : "No courses match these filters."}</p></div>`;
+  if (!result.courses.length) return html`<div class="empty"><p>No matches</p></div>`;
   const rows = result.courses.map(({ course, offerings }) => {
     const id = String(course.courseCreationId);
     const open = offerings.filter((o) => o.slots > 0).length;
@@ -88,7 +87,7 @@ function resultsMarkup(s) {
       <td class="wrap">${course.name}</td>
       <td class="num">${offerings.length}</td>
       <td class="num" style="${open ? "" : "color:var(--danger)"}">${open ? `${open} open` : "All full"}</td>
-      <td style="text-align:right">${inPlan ? html`<span class="badge accent">In plan</span>` : html`<button class="btn sm" data-action="add" data-id="${id}">${icon("plus", "sm")} Add</button>`} <button class="btn ghost sm icon-only" data-action="watch" data-id="${id}" aria-label="Watch ${course.code}" title="Alert me when slots open">${icon("bell", "sm")}</button></td>
+      <td style="text-align:right">${inPlan ? html`<span class="badge accent">In plan</span>` : html`<button class="btn sm" data-action="add" data-id="${id}">Add</button>`} <button class="btn ghost sm icon-only" data-action="watch" data-id="${id}" aria-label="Watch ${course.code}" title="Alert me when slots open">${icon("bell", "sm")}</button></td>
     </tr>${expanded ? html`<tr><td></td><td colspan="5" style="padding:0 12px 12px;white-space:normal">${sectionTable(offerings)}</td></tr>` : ""}`;
   });
   return html`<div class="table-wrap"><table class="data"><thead><tr><th></th><th>Code</th><th>Course</th><th>Sections</th><th>Open</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>

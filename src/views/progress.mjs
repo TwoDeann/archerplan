@@ -12,10 +12,10 @@ export function mountProgress(root) {
   root.innerHTML = String(html`<div class="page">
     <div class="page-head" id="progress-head"></div>
     <div id="progress-bar"></div>
-    <div class="card" id="grad-card" hidden></div>
+    <section class="group" id="grad-card" hidden></section>
     <div class="filters-bar" id="progress-filters"></div>
     <div id="progress-table"></div>
-    <div class="card" id="flowchart-card"></div>
+    <section class="group" id="flowchart-card"></section>
   </div>`);
   const off = delegate(root, "click", {
     tab: (e, el) => { local.tab = el.dataset.value; update(S.getState()); },
@@ -38,34 +38,33 @@ export function mountProgress(root) {
   function update(s) {
     const cur = s.curriculum;
     const data = cur.data;
-    patch($("#progress-head", root), html`<div><h1>Progress</h1><p>Your curriculum from Archers Hub. Courses you're taking now (${termLabel(S.currentTerm(s))}) count as in progress, never as next-term plans.</p></div><button class="btn ghost sm" data-action="reload">${cur.loading ? html`<span class="spinner"></span>` : icon("refresh", "sm")} Refresh</button>`);
+    patch($("#progress-head", root), html`<div><h1>Progress</h1></div><button class="btn ghost sm icon-only" data-action="reload" aria-label="Refresh" title="Refresh">${cur.loading ? html`<span class="spinner"></span>` : icon("refresh", "sm")}</button>`);
     if (!data) {
-      patch($("#progress-bar", root), cur.loading ? html`<div class="card card-body" style="padding:16px"><span class="skeleton" style="height:14px;width:40%"></span><span class="skeleton" style="height:8px"></span></div>` : html`<div class="empty">${icon("cap")}<h3>${cur.error ? "Couldn't load your curriculum" : "Curriculum not loaded"}</h3><p>${cur.error || ""}</p><button class="btn" data-action="reload">Try again</button></div>`);
+      patch($("#progress-bar", root), cur.loading ? html`<section class="group progress-card"><span class="skeleton" style="height:22px;width:30%"></span><span class="skeleton" style="height:6px"></span></section>` : html`<div class="empty"><h3>${cur.error ? "Couldn't load your curriculum" : "Curriculum not loaded"}</h3>${cur.error ? html`<p>${cur.error}</p>` : ""}<button class="btn" data-action="reload">Try again</button></div>`);
       patch($("#progress-filters", root), "");
       patch($("#progress-table", root), "");
     } else {
       const sum = data.summary || {};
       const pct = sum.required ? Math.min(100, Math.round((sum.earned / sum.required) * 100)) : 0;
-      patch($("#progress-bar", root), html`<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap"><span><strong class="num" style="font-size:18px">${sum.earned ?? "?"}</strong> <span class="muted">of <span class="num">${sum.required ?? "?"}</span> units earned</span></span><span class="muted num">${pct}%${sum.currentTermUnits ? ` · ${sum.currentTermUnits} units in progress` : ""}${sum.completedTerms ? ` · ${plural(sum.completedTerms, "term")} done` : ""}</span></div><div class="progress" style="height:8px"><i style="transform:scaleX(${pct / 100})"></i></div></div>`);
+      patch($("#progress-bar", root), html`<section class="group progress-card"><div class="progress-figures"><span><strong class="num big">${sum.earned ?? "?"}</strong><span class="muted"> / <span class="num">${sum.required ?? "?"}</span> units</span></span><span class="muted num">${pct}%${sum.currentTermUnits ? ` · ${sum.currentTermUnits} in progress` : ""}</span></div><div class="progress"><i style="transform:scaleX(${pct / 100})"></i></div></section>`);
       const courses = data.courses || [];
       const grad = $("#grad-card", root);
       grad.hidden = false;
       patch(grad, gradMarkup(s, sum, courses));
       const nextList = courses.filter((c) => c.eligible && (c.status === "not-taken" || c.status === "failed"));
-      const tabs = [["next", `Can take next (${nextList.length})`], ["registered", "Taking now"], ["passed", "Passed"], ["all", "All"]];
+      const tabs = [["next", `Available (${nextList.length})`], ["registered", "Taking now"], ["passed", "Passed"], ["all", "All"]];
       patch($("#progress-filters", root), html`<div class="segmented" role="group">${tabs.map(([v, l]) => html`<button aria-pressed="${local.tab === v}" data-action="tab" data-value="${v}">${l}</button>`)}</div>`);
       const list = local.tab === "next" ? nextList : local.tab === "all" ? courses : courses.filter((c) => c.status === local.tab);
       const planned = new Set((S.activePlan(s)?.items || []).map((i) => String(i.code).toUpperCase()));
       patch($("#progress-table", root), list.length ? html`<div class="table-wrap"><table class="data"><thead><tr><th>Code</th><th>Course</th><th>Units</th><th>Status</th><th>Prerequisites</th><th></th></tr></thead><tbody>${list.map((c) => {
         const offered = S.findCourseByCode(c.code, s);
         const [label, tone] = STATUS[c.status] || [c.status, ""];
-        return html`<tr><td class="code">${c.code}</td><td class="wrap">${c.name}</td><td class="num">${c.credits ?? ""}</td><td><span class="badge ${tone}">${label}${c.grade && c.status === "passed" ? ` · ${c.grade}` : ""}</span></td><td class="wrap faint">${c.prerequisiteText || (c.prerequisites || []).join(", ") || "None"}</td><td style="text-align:right">${c.status === "not-taken" || c.status === "failed" ? planned.has(String(c.code).toUpperCase()) ? html`<span class="badge accent">In plan</span>` : offered ? html`<button class="btn sm" data-action="add" data-code="${c.code}">${icon("plus", "sm")} Add</button>` : html`<span class="faint" style="font-size:12px">Not offered next term</span>` : ""}</td></tr>`;
-      })}</tbody></table></div>` : html`<div class="empty"><p>Nothing here.</p></div>`);
+        return html`<tr><td class="code">${c.code}</td><td class="wrap">${c.name}</td><td class="num">${c.credits ?? ""}</td><td><span class="badge ${tone}">${label}${c.grade && c.status === "passed" ? ` · ${c.grade}` : ""}</span></td><td class="wrap faint">${c.prerequisiteText || (c.prerequisites || []).join(", ") || "—"}</td><td style="text-align:right">${c.status === "not-taken" || c.status === "failed" ? planned.has(String(c.code).toUpperCase()) ? html`<span class="badge accent">In plan</span>` : offered ? html`<button class="btn sm" data-action="add" data-code="${c.code}">Add</button>` : html`<span class="faint">Not offered</span>` : ""}</td></tr>`;
+      })}</tbody></table></div>` : html`<div class="empty compact"><p>Nothing here</p></div>`);
     }
     const f = local.flowchart;
-    patch($("#flowchart-card", root), html`<div class="card-head"><h2>Import a flowchart</h2><input type="file" id="flowchart-file" accept=".pdf,.png,.jpg,.jpeg,.xlsx,.csv,.txt" hidden /><button class="btn sm" data-action="pick-file">${icon("upload", "sm")} Choose file</button></div>
-      <div class="card-body"><p class="muted">Got your program's flowchart as a PDF or image? ArcherPlan reads the course codes so you can add next term's ones in one go.</p>
-      ${f?.loading ? html`<p><span class="spinner"></span> Reading ${f.name}…</p>` : f ? f.ok ? html`<p>${plural(f.codes.length, "course code")} found in ${f.name}; ${f.offered.length} offered in ${termLabel(S.targetTerm(s))}.</p>${f.offered.length ? html`<div class="suggestions" style="padding:0">${f.offered.slice(0, 30).map((c) => html`<button class="chip" data-action="add" data-code="${c}">${icon("plus")}${c}</button>`)}</div>` : ""}` : html`<div class="notice warn">${icon("warn")}<span>${f.message || "Couldn't read that file."}</span></div>` : ""}</div>`);
+    patch($("#flowchart-card", root), html`<div class="group-head"><h2>Flowchart</h2><input type="file" id="flowchart-file" accept=".pdf,.png,.jpg,.jpeg,.xlsx,.csv,.txt" hidden /><button class="btn sm" data-action="pick-file">Import…</button></div>
+      ${f ? html`<div class="group-body">${f.loading ? html`<p class="muted"><span class="spinner"></span> Reading ${f.name}</p>` : f.ok ? html`<p class="muted">${f.offered.length} of ${plural(f.codes.length, "course")} offered this term</p>${f.offered.length ? html`<div class="suggestions">${f.offered.slice(0, 30).map((c) => html`<button class="chip" data-action="add" data-code="${c}">${icon("plus")}${c}</button>`)}</div>` : ""}` : html`<div class="notice warn">${icon("warn")}<span>${f.message || "Couldn't read that file."}</span></div>`}</div>` : ""}`);
   }
   return { update, unmount: off };
 }
@@ -95,9 +94,8 @@ function gradMarkup(s, sum, courses) {
   const unitsOk = perTerm <= 21;
   const chainOk = chain <= remainingTerms;
   const ok = unitsOk && chainOk;
-  const seg = html`<div class="segmented" role="group" aria-label="Degree length">${[3, 3.5, 4, 4.5, 5].map((y) => html`<button aria-pressed="${years === y}" data-action="years" data-value="${y}">${y} yrs</button>`)}</div>`;
-  if (!remainingUnits) return html`<div class="card-head"><h2>Graduation check</h2>${seg}</div><div class="card-body"><p>All required units are earned or in progress.</p></div>`;
-  return html`<div class="card-head"><h2>Graduation check</h2>${seg}</div><div class="card-body">
-    <div class="notice ${ok ? "accent" : "warn"}">${icon(ok ? "check" : "warn")}<span>${ok ? `On track for ${years} years.` : `${years} years looks tight.`} You need about <strong class="num">${perTerm}</strong> units a term for the next ${plural(remainingTerms, "term")}${unitsOk ? "" : ", over the 21-unit term limit"}.${chain ? ` Your longest prerequisite chain left is ${plural(chain, "term")}${chainEnd ? ` (ending at ${chainEnd})` : ""}${chainOk ? "" : ", longer than the terms you have left"}.` : ""}</span></div>
-    <p class="faint" style="font-size:12px">Assumes three regular terms a year. Counts ${plural(done, "finished term")}${inProgress ? " plus the current one" : ""}.</p></div>`;
+  const seg = html`<div class="segmented" role="group" aria-label="Degree length">${[3, 3.5, 4, 4.5, 5].map((y) => html`<button aria-pressed="${years === y}" data-action="years" data-value="${y}">${y}y</button>`)}</div>`;
+  if (!remainingUnits) return html`<div class="group-head"><h2>Graduation</h2>${seg}</div><div class="group-body"><p class="muted">All units earned or in progress</p></div>`;
+  return html`<div class="group-head"><h2>Graduation</h2>${seg}</div><div class="group-body">
+    <div class="notice ${ok ? "accent" : "warn"}">${icon(ok ? "check" : "warn")}<span>${ok ? "On track" : "Tight"} · ~<strong class="num">${perTerm}</strong> units a term for ${plural(remainingTerms, "term")}${unitsOk ? "" : " (over 21)"}${chainOk ? "" : ` · ${chainEnd} chain needs ${plural(chain, "term")}`}</span></div></div>`;
 }

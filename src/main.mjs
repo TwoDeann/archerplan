@@ -4,7 +4,7 @@ import * as S from "./app/store.mjs";
 import { api } from "./bridge.mjs";
 import { termLabel, describeRelation, sortTerms } from "./core/terms.mjs";
 import { search } from "./core/search.mjs";
-import { countdownParts } from "./core/time.mjs";
+import { countdownParts, formatManila } from "./core/time.mjs";
 import { mountPlan, addCourseToPlan } from "./views/plan.mjs";
 import { mountEnlist } from "./views/enlist.mjs";
 import { mountCourses } from "./views/courses.mjs";
@@ -27,16 +27,8 @@ const ORDER = ["plan", "enlist", "courses", "watch", "progress", "settings"];
 
 const app = document.getElementById("app");
 app.innerHTML = String(html`<div class="app" id="shell">
-  <nav class="rail" aria-label="Main">
-    <div class="brand"><img src="assets/dlsu-logo.png" alt="" /><strong>ArcherPlan</strong></div>
-    <div id="nav" style="display:flex;flex-direction:column;gap:2px"></div>
-    <div class="rail-spacer"></div>
-    <div class="rail-footer" id="rail-footer"></div>
-  </nav>
-  <div class="main">
-    <header class="topbar" id="topbar"></header>
-    <main class="view" id="view" tabindex="-1"></main>
-  </div>
+  <header class="toolbar" id="toolbar"></header>
+  <main class="view" id="view" tabindex="-1"></main>
 </div>
 <div id="overlay"></div>`);
 
@@ -44,13 +36,11 @@ let mounted = { name: "", instance: null };
 
 function render(s) {
   renderOnboarding($("#overlay"), s);
-  patch($("#nav"), navMarkup(s));
-  patch($("#rail-footer"), footerMarkup(s));
-  patch($("#topbar"), topbarMarkup(s));
+  patch($("#toolbar"), toolbarMarkup(s));
   const view = $("#view");
   if (s.phase !== "ready" || !s.termState) {
     if (mounted.instance) { mounted.instance.unmount?.(); mounted = { name: "", instance: null }; }
-    patch(view, s.phase === "loading" ? html`<div class="empty" style="height:100%"><span class="spinner"></span><p>Loading your plan…</p></div>` : "");
+    patch(view, s.phase === "loading" ? html`<div class="empty" style="height:100%"><span class="spinner"></span></div>` : "");
     return;
   }
   if (mounted.name !== s.view) {
@@ -67,41 +57,44 @@ function render(s) {
   tick();
 }
 
-function navMarkup(s) {
-  const watches = s.termState?.watches?.length || 0;
-  return html`${ORDER.map((name, i) => {
-    const v = VIEWS[name];
-    const extra = name === "enlist" && s.auto.armed ? html`<span class="live-dot pulse" style="margin-left:auto" title="Auto-enlist is on"></span>` : name === "watch" && watches ? html`<span class="count">${watches}</span>` : name === "plan" && s.termState ? html`<span class="count">${S.activePlan(s)?.items.length || ""}</span>` : "";
-    return html`<button class="nav-item" data-nav="${name}" aria-current="${s.view === name ? "page" : "false"}" title="${v.label} (Alt+${i + 1})" ${s.phase === "ready" ? "" : raw("disabled")}>${icon(v.icon)}<span class="nav-label">${v.label}</span>${extra}</button>`;
-  })}`;
-}
+const NAV = ["plan", "enlist", "courses", "watch", "progress"];
 
-function footerMarkup(s) {
-  const account = s.session.account;
-  if (!account) return "";
-  return html`<button class="account-button" id="account-button" aria-haspopup="menu"><span class="avatar">${initials(account.name)}</span><span class="account-text"><strong>${account.name || account.id}</strong><span>${account.id || ""}</span></span></button>`;
-}
-
-function topbarMarkup(s) {
-  if (s.phase !== "ready") return html`<span class="faint">${s.phase === "signin" ? "Not signed in" : ""}</span>`;
+function toolbarMarkup(s) {
+  const brand = html`<img class="toolbar-logo" src="assets/dlsu-logo.png" alt="ArcherPlan" />`;
+  if (s.phase !== "ready") return html`<div class="tb-left">${brand}</div>`;
   const target = S.targetTerm(s);
-  const current = S.currentTerm(s);
-  const relation = describeRelation(current, target);
+  const same = describeRelation(S.currentTerm(s), target) === "same";
   const c = s.catalog;
+  const account = s.session.account;
+  const nav = NAV.map((name) => {
+    const v = VIEWS[name];
+    const live = name === "enlist" && s.auto.armed ? html`<span class="live-dot pulse"></span>` : "";
+    return html`<button class="seg-item" data-nav="${name}" aria-current="${s.view === name ? "page" : "false"}" title="${v.label} (Alt+${ORDER.indexOf(name) + 1})">${icon(v.icon)}<span class="seg-label">${v.label}</span>${live}</button>`;
+  });
+  return html`<div class="tb-left">${brand}<button class="term-pill" id="term-pill" aria-haspopup="menu" title="Term you're planning for"><span class="dot"></span>${termLabel(target)}${icon("chevronDown", "sm")}</button>${same ? html`<span class="chip warn" title="This is the term you're taking now">Current term</span>` : ""}${s.newerTerm ? html`<button class="chip accent" id="newer-term">${termLabel(s.newerTerm, { short: true })} · Switch</button>` : ""}</div>
+    <nav class="nav-seg" aria-label="Main">${nav}</nav>
+    <div class="tb-right">
+      ${s.mode === "dev" ? html`<span class="badge warn" title="Invented sample data">Preview</span>` : ""}
+      ${s.connection === "reconnecting" ? html`<span class="chip warn" title="Reconnecting">${icon("wifiOff", "sm")}</span>` : ""}
+      ${c.progress?.running ? html`<span class="chip" title="Loading classes"><span class="spinner"></span><span class="num">${c.progress.total ? `${Math.round((c.progress.done / c.progress.total) * 100)}%` : ""}</span></span>` : ""}
+      ${enlistPill(s)}
+      <button class="tb-search" id="command-button" title="Search (Ctrl K)">${icon("search")}<span class="label">Search</span><kbd>Ctrl K</kbd></button>
+      <button class="tb-icon" data-nav="settings" aria-current="${s.view === "settings" ? "page" : "false"}" aria-label="Settings" title="Settings">${icon("sliders")}</button>
+      ${account ? html`<button class="tb-avatar" id="account-button" aria-haspopup="menu" title="${account.name || account.id}"><span class="avatar">${initials(account.name)}</span></button>` : ""}
+    </div>`;
+}
+
+function enlistPill(s) {
+  const job = s.auto.job;
   const opens = S.opensAt(s);
-  const enlistChip = s.auto.job?.phase === "done" ? html`<button class="chip accent" data-go="enlist">${icon("check")} Saved</button>`
-    : s.auto.armed ? html`<button class="chip accent" data-go="enlist"><span class="live-dot pulse"></span>${opens ? html`<span class="countdown" data-countdown="${opens}" data-offset="${s.window.serverOffsetMs || 0}"></span>` : "Armed"}</button>`
-    : s.window.state === "open" ? html`<button class="chip warn" data-go="enlist">${icon("zap")} Enlistment open</button>`
-    : opens ? html`<button class="chip" data-go="enlist" title="Enlistment opens">${icon("clock")}<span class="countdown" data-countdown="${opens}" data-offset="${s.window.serverOffsetMs || 0}"></span></button>` : "";
-  return html`<button class="term-pill" id="term-pill" aria-haspopup="menu" title="The term you're planning and enlisting for"><span class="dot"></span><span class="label">Planning</span>${termLabel(target)}${icon("chevronDown", "sm")}</button>
-    <span class="term-now">${relation === "same" ? html`<span style="color:var(--warn)">This is the term you're taking now</span>` : html`Now taking: ${termLabel(current)}`}</span>
-    ${s.newerTerm ? html`<button class="chip accent" id="newer-term">${icon("info")} ${termLabel(s.newerTerm, { short: true })} enlistment is coming. Switch?</button>` : ""}
-    <span class="topbar-spacer"></span>
-    ${s.mode === "dev" ? html`<span class="badge warn" title="Running with invented sample data">Preview data</span>` : ""}
-    ${s.connection === "reconnecting" ? html`<span class="chip warn">${icon("wifiOff")} Reconnecting</span>` : ""}
-    ${c.progress?.running ? html`<span class="chip" title="Loading classes from Archers Hub"><span class="spinner"></span><span class="num">${c.progress.total ? `${Math.round((c.progress.done / c.progress.total) * 100)}%` : "Syncing"}</span></span>` : ""}
-    ${enlistChip}
-    <button class="command-button" id="command-button">${icon("search")}<span class="label">Search courses</span><kbd>Ctrl K</kbd></button>`;
+  const future = opens && Date.parse(opens) > Date.now() + (s.window.serverOffsetMs || 0);
+  const cd = future ? html`<span class="countdown num" data-countdown="${opens}" data-offset="${s.window.serverOffsetMs || 0}"></span>` : "";
+  if (job?.phase === "done") return html`<button class="pill accent" data-go="enlist">${icon("check", "sm")} Saved</button>`;
+  if (job?.phase === "failed") return html`<button class="pill danger" data-go="enlist">${icon("alert", "sm")} Stopped</button>`;
+  if (s.auto.armed) return html`<button class="pill accent" data-go="enlist" title="Auto-enlist is on"><span class="live-dot pulse"></span>${cd || "On"}</button>`;
+  if (s.window.state === "open") return html`<button class="pill warn" data-go="enlist">${icon("zap", "sm")} Enlist now</button>`;
+  if (future) return html`<button class="pill" data-go="enlist" title="Enlistment opens ${formatManila(opens)}">${icon("zap", "sm")}Auto-enlist<span class="pill-sep"></span>${cd}</button>`;
+  return html`<button class="pill" data-go="enlist">${icon("zap", "sm")} Auto-enlist</button>`;
 }
 
 // ------------------------------------------------------------ shell events
@@ -118,8 +111,8 @@ document.addEventListener("click", (event) => {
 
 async function chooseTerm(term) {
   const s = S.getState();
-  if (describeRelation(S.currentTerm(s), term) === "same" && !(await confirmDialog({ title: `Plan for ${termLabel(term)}?`, message: "That's the term you're taking right now. Enlistment is usually for the next term.", confirmLabel: "Plan for it anyway" }))) return;
-  if (s.auto.armed && !(await confirmDialog({ title: "Auto-enlist stays on for the other term", message: `It keeps waiting for ${termLabel(S.targetTerm(s))} in the background while you look at ${termLabel(term)}.`, confirmLabel: "Switch term" }))) return;
+  if (describeRelation(S.currentTerm(s), term) === "same" && !(await confirmDialog({ title: `Plan for ${termLabel(term)}?`, message: "You're taking this term now.", confirmLabel: "Plan anyway" }))) return;
+  if (s.auto.armed && !(await confirmDialog({ title: "Switch term?", message: `Auto-enlist keeps running for ${termLabel(S.targetTerm(s))}.`, confirmLabel: "Switch" }))) return;
   S.switchTerm(String(term.id));
 }
 
@@ -128,7 +121,7 @@ function termMenu(anchor) {
   const current = S.currentTerm(s);
   const terms = sortTerms(s.terms?.available || []).filter((t) => describeRelation(current, t) !== "earlier");
   openMenu(anchor, [
-    { heading: "Plan and enlist for" },
+    { heading: "Planning for" },
     ...terms.map((t) => ({ label: termLabel(t), current: String(t.id) === String(s.termId), meta: describeRelation(current, t) === "same" ? "Now" : s.terms?.target && String(s.terms.target.id) === String(t.id) ? "Next" : "", run: () => chooseTerm(t) })),
     "sep",
     { label: "Re-check terms", icon: "refresh", run: () => S.loadTerms(true) }
@@ -141,8 +134,9 @@ function accountMenu(anchor) {
   openMenu(anchor, [
     { heading: "Accounts on this PC" },
     ...profiles.map((p) => ({ label: p.name || p.id, current: p.profileKey === s.session.account?.profileKey, meta: p.id, run: () => p.profileKey !== s.session.account?.profileKey && S.selectAccount(p.profileKey) })),
-    { label: "Add another account", icon: "userPlus", run: () => S.addAccount() },
+    { label: "Add account", icon: "userPlus", run: () => S.addAccount() },
     "sep",
+    { label: "Settings", icon: "sliders", run: () => S.navigate("settings") },
     { label: "Open Archers Hub", icon: "external", run: () => api.openPortal("dashboard") },
     { label: "Sign out", icon: "logout", run: async () => { if (await confirmDialog({ title: "Sign out of Archers Hub?", message: "Your plans stay on this PC. Auto-enlist for this account stops until you sign in again.", confirmLabel: "Sign out" })) S.signOut(); } }
   ], { width: 260 });
@@ -157,18 +151,18 @@ function openPalette() {
   const scrim = document.createElement("div");
   scrim.className = "scrim";
   scrim.style.background = "oklch(0.2 0.02 160 / 0.18)";
-  scrim.innerHTML = String(html`<div class="palette" role="dialog" aria-modal="true" aria-label="Search"><div class="search-input">${icon("search")}<input class="input" id="palette-q" placeholder="Search courses or type a command" autocomplete="off" spellcheck="false" role="combobox" aria-controls="palette-list" aria-expanded="true" /></div><div class="palette-list" id="palette-list" role="listbox"></div><div class="palette-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> add to plan</span><span><kbd>Esc</kbd> close</span></div></div>`);
+  scrim.innerHTML = String(html`<div class="palette" role="dialog" aria-modal="true" aria-label="Search"><div class="search-input">${icon("search")}<input class="input" id="palette-q" placeholder="Search courses" autocomplete="off" spellcheck="false" role="combobox" aria-controls="palette-list" aria-expanded="true" /></div><div class="palette-list" id="palette-list" role="listbox"></div></div>`);
   document.body.append(scrim);
   const input = $("#palette-q", scrim);
   const list = $("#palette-list", scrim);
   let rows = [];
   let active = 0;
   const commands = [
-    { label: "Find schedules", hint: "Generator", run: () => { S.navigate("plan"); setTimeout(openGenerator, 50); } },
-    { label: "Set up auto-enlist", hint: "Enlist", run: () => S.navigate("enlist") },
-    { label: "Refresh classes from Archers Hub", hint: "Catalog", run: () => S.startIndex(S.getState().termId, { force: true }) },
-    { label: "Open Archers Hub", hint: "Portal", run: () => api.openPortal("dashboard") },
-    ...ORDER.map((name) => ({ label: `Go to ${VIEWS[name].label}`, hint: "Navigate", run: () => S.navigate(name) }))
+    { label: "Auto-arrange", hint: "Plan", run: () => { S.navigate("plan"); setTimeout(openGenerator, 50); } },
+    { label: "Auto-enlist", hint: "Enlist", run: () => S.navigate("enlist") },
+    { label: "Refresh classes", hint: "Courses", run: () => S.startIndex(S.getState().termId, { force: true }) },
+    { label: "Open Archers Hub", hint: "Web", run: () => api.openPortal("dashboard") },
+    ...ORDER.map((name) => ({ label: VIEWS[name].label, hint: "Go to", run: () => S.navigate(name) }))
   ];
   const draw = () => {
     const q = input.value.trim();
@@ -179,9 +173,9 @@ function openPalette() {
     active = Math.min(active, Math.max(0, rows.length - 1));
     const planned = new Set((S.activePlan(state)?.items || []).map((i) => i.courseCreationId));
     list.innerHTML = rows.length ? rows.map((row, i) => row.kind === "course"
-      ? String(html`<button class="palette-row" role="option" aria-selected="${i === active}" data-i="${i}"><span class="code">${row.r.course.code}</span><span class="name">${row.r.course.name}</span><span class="faint">${planned.has(String(row.r.course.courseCreationId)) ? "In plan" : `${row.r.offerings.length} sections`}</span></button>`)
+      ? String(html`<button class="palette-row" role="option" aria-selected="${i === active}" data-i="${i}"><span class="code">${row.r.course.code}</span><span class="name">${row.r.course.name}</span><span class="faint num">${planned.has(String(row.r.course.courseCreationId)) ? "In plan" : row.r.offerings.length}</span></button>`)
       : String(html`<button class="palette-row" role="option" aria-selected="${i === active}" data-i="${i}"><span class="faint">${row.c.hint}</span><span>${row.c.label}</span><span></span></button>`)).join("")
-      : String(html`<div class="empty"><p>No course or command matches "${q}".</p></div>`);
+      : String(html`<div class="empty compact"><p>No matches</p></div>`);
     list.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   };
   const close = () => { paletteOpen = false; scrim.remove(); };
@@ -232,6 +226,8 @@ function tick() {
     const values = $$("b", el);
     const pad = (n) => String(n).padStart(2, "0");
     const parts = values.length === 4 ? [String(c.days), pad(c.hours), pad(c.minutes), pad(c.seconds)] : [pad(c.hours), pad(c.minutes), pad(c.seconds)];
+    const dayLabel = el.querySelector(".unit small");
+    if (values.length === 4 && dayLabel) dayLabel.textContent = c.days === 1 ? "day" : "days";
     values.forEach((b, i) => { if (b.textContent !== parts[i]) b.textContent = parts[i]; });
   }
 }

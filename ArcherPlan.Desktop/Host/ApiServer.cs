@@ -27,6 +27,7 @@ internal sealed class ApiServer
     private readonly CancellationToken _shutdown;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, JsonElement> _curriculum = new();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private readonly SemaphoreSlim _stateLock = new(1, 1);
 
     public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
     public string Origin => $"http://127.0.0.1:{_port}";
@@ -209,6 +210,23 @@ internal sealed class ApiServer
                 await _enlistment.DisarmAsync(Term());
                 await WriteAsync(context, new { ok = true });
                 return;
+
+            case "/api/storage":
+            {
+                // Disk copy of the UI's plans and settings, so they survive a port change
+                // (localStorage is per origin) or a WebView2 cache reset.
+                var file = Path.Combine(AppPaths.Root, "ui-state.json");
+                if (method == "POST")
+                {
+                    if (input.ValueKind != JsonValueKind.Object || body.Length > 8_000_000) { await WriteAsync(context, Bad("bad-state", "Expected a state object under 8 MB.")); return; }
+                    await _stateLock.WaitAsync();
+                    try { await AppPaths.WriteAtomicAsync(file, body); }
+                    finally { _stateLock.Release(); }
+                    await WriteAsync(context, new { ok = true });
+                }
+                else await WriteAsync(context, new { ok = true, state = AppPaths.ReadJson(file) });
+                return;
+            }
 
             case "/api/archereye":
                 await WriteAsync(context, _archerEye.Lookup(q["professor"] ?? ""));

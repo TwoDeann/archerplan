@@ -1,0 +1,288 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T06:13:40.829910+00:00",
+  "title": "Design System: ArcherPlan",
+  "extensions": {
+    "colorMeta": {
+      "archer-green": {
+        "role": "primary",
+        "displayName": "Archer Green",
+        "canonical": "oklch(0.5 0.12 154)",
+        "tonalRamp": [
+          "oklch(0.2 0.05 154)",
+          "oklch(0.3 0.08 154)",
+          "oklch(0.41 0.105 154)",
+          "oklch(0.5 0.12 154)",
+          "oklch(0.6 0.13 154)",
+          "oklch(0.72 0.11 154)",
+          "oklch(0.85 0.07 154)",
+          "oklch(0.95 0.03 154)"
+        ]
+      },
+      "clash-red": {
+        "role": "error",
+        "displayName": "Clash Red",
+        "canonical": "oklch(0.56 0.2 25)",
+        "tonalRamp": [
+          "oklch(0.2 0.07 25)",
+          "oklch(0.32 0.12 25)",
+          "oklch(0.44 0.17 25)",
+          "oklch(0.56 0.2 25)",
+          "oklch(0.66 0.17 25)",
+          "oklch(0.76 0.12 25)",
+          "oklch(0.87 0.07 25)",
+          "oklch(0.95 0.03 25)"
+        ]
+      },
+      "full-amber": {
+        "role": "warning",
+        "displayName": "Full Amber",
+        "canonical": "oklch(0.62 0.14 65)",
+        "tonalRamp": [
+          "oklch(0.22 0.05 65)",
+          "oklch(0.34 0.08 65)",
+          "oklch(0.48 0.11 60)",
+          "oklch(0.62 0.14 65)",
+          "oklch(0.72 0.14 72)",
+          "oklch(0.8 0.12 78)",
+          "oklch(0.88 0.08 80)",
+          "oklch(0.95 0.04 82)"
+        ]
+      },
+      "label": {
+        "role": "neutral",
+        "displayName": "Label",
+        "canonical": "oklch(0.2 0.006 160)",
+        "tonalRamp": [
+          "oklch(0.15 0.004 160)",
+          "oklch(0.2 0.006 160)",
+          "oklch(0.35 0.006 160)",
+          "oklch(0.45 0.006 160)",
+          "oklch(0.53 0.006 160)",
+          "oklch(0.7 0.005 160)",
+          "oklch(0.86 0.004 160)",
+          "oklch(0.965 0.003 160)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "welcome": {
+        "displayName": "Welcome",
+        "purpose": "First-run headline only."
+      },
+      "countdown": {
+        "displayName": "Countdown",
+        "purpose": "Auto-enlist countdown digits."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Page titles."
+      },
+      "inspector-title": {
+        "displayName": "Inspector title",
+        "purpose": "Course code atop the sections inspector."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Group box and dialog headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default UI text."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Secondary lines, source-list headers, chips."
+      },
+      "micro": {
+        "displayName": "Micro",
+        "purpose": "Hour labels, countdown units, kbd."
+      }
+    },
+    "shadows": [
+      {
+        "name": "control",
+        "value": "0 0 0 0.5px oklch(0 0 0 / 0.17), 0 1px 1.5px oklch(0 0 0 / 0.07)",
+        "purpose": "Push buttons, fields, selected segments."
+      },
+      {
+        "name": "raise",
+        "value": "0 0 0 0.5px oklch(0 0 0 / 0.08), 0 1px 2px oklch(0 0 0 / 0.05)",
+        "purpose": "Group boxes and tables."
+      },
+      {
+        "name": "float",
+        "value": "0 0 0 0.5px oklch(0 0 0 / 0.12), 0 12px 36px -8px oklch(0 0 0 / 0.26), 0 3px 8px oklch(0 0 0 / 0.06)",
+        "purpose": "Menus, dialogs, palette, toasts, sheets."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "All entrances and settles."
+      },
+      {
+        "name": "duration-fast",
+        "value": "120ms",
+        "purpose": "Hover and colour changes."
+      },
+      {
+        "name": "duration",
+        "value": "180ms",
+        "purpose": "Popovers, ghost previews."
+      },
+      {
+        "name": "duration-slow",
+        "value": "260ms",
+        "purpose": "Views, dialogs, toasts, settle."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "narrow",
+        "value": "920px"
+      },
+      {
+        "name": "inspector-sheet",
+        "value": "1180px"
+      },
+      {
+        "name": "icon-nav",
+        "value": "1240px"
+      },
+      {
+        "name": "compact-search",
+        "value": "1360px"
+      },
+      {
+        "name": "wide",
+        "value": "1600px"
+      },
+      {
+        "name": "huge",
+        "value": "2200px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Push Button",
+      "kind": "button",
+      "refersTo": "push-button",
+      "description": "Default secondary action.",
+      "html": "<button class=\"ds-btn\">Turn off</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;height:28px;padding:0 12px;border:0;border-radius:6px;background:#fff;color:oklch(0.2 0.006 160);font:520 13px/1 Inter,'Segoe UI',system-ui,sans-serif;box-shadow:0 0 0 .5px oklch(0 0 0/.17),0 1px 1.5px oklch(0 0 0/.07)}.ds-btn:hover{background:oklch(0.985 0.002 160)}.ds-btn:focus-visible{outline:none;box-shadow:0 0 0 3px oklch(0.6 0.13 154/.4)}.ds-btn:active{filter:brightness(.94)}"
+    },
+    {
+      "name": "Default Button",
+      "kind": "button",
+      "refersTo": "push-button-default",
+      "description": "The one primary action in an area.",
+      "html": "<button class=\"ds-btn-default\">Turn on</button>",
+      "css": ".ds-btn-default{display:inline-flex;align-items:center;height:28px;padding:0 12px;border:0;border-radius:6px;background:oklch(0.5 0.12 154);color:#fff;font:520 13px/1 Inter,'Segoe UI',system-ui,sans-serif;box-shadow:0 0 0 .5px oklch(0.41 0.105 154),0 1px 2px oklch(0.3 0.1 154/.25)}.ds-btn-default:hover{background:oklch(0.455 0.115 154)}.ds-btn-default:active{background:oklch(0.41 0.105 154)}.ds-btn-default:focus-visible{outline:none;box-shadow:0 0 0 3px oklch(0.6 0.13 154/.4)}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "nav",
+      "refersTo": "segmented-control",
+      "description": "Two to five exclusive options; also the main navigation.",
+      "html": "<div class=\"ds-seg\"><button aria-pressed=\"true\">Plan</button><button>Enlist</button><button>Courses</button></div>",
+      "css": ".ds-seg{display:inline-flex;gap:2px;padding:2px;border-radius:9px;background:oklch(0.25 0.01 160/.055)}.ds-seg button{height:28px;padding:0 12px;border:0;border-radius:7px;background:none;color:oklch(0.45 0.006 160);font:520 13px/1 Inter,'Segoe UI',system-ui,sans-serif}.ds-seg button:hover{color:oklch(0.2 0.006 160)}.ds-seg button[aria-pressed=true]{background:#fff;color:oklch(0.2 0.006 160);box-shadow:0 0 0 .5px oklch(0 0 0/.17),0 1px 1.5px oklch(0 0 0/.07)}.ds-seg button:focus-visible{outline:none;box-shadow:0 0 0 3px oklch(0.6 0.13 154/.4)}"
+    },
+    {
+      "name": "Search Field",
+      "kind": "input",
+      "refersTo": "search-field",
+      "description": "Filled search field.",
+      "html": "<label class=\"ds-search\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m20 20-3.6-3.6\"/></svg><input placeholder=\"Search\"/></label>",
+      "css": ".ds-search{position:relative;display:flex;align-items:center;color:oklch(0.53 0.006 160)}.ds-search svg{position:absolute;left:9px}.ds-search input{height:28px;width:220px;padding:0 9px 0 30px;border:0;border-radius:7px;background:oklch(0.25 0.01 160/.055);font:400 13px Inter,'Segoe UI',system-ui,sans-serif;color:oklch(0.2 0.006 160)}.ds-search input:focus{outline:none;background:#fff;box-shadow:0 0 0 1px oklch(0.5 0.12 154),0 0 0 3px oklch(0.6 0.13 154/.4)}"
+    },
+    {
+      "name": "Toolbar Status Pill",
+      "kind": "chip",
+      "refersTo": "toolbar-pill-armed",
+      "description": "Enlistment state and countdown in the toolbar.",
+      "html": "<button class=\"ds-pill\"><span class=\"ds-dot\"></span>1d 23:54:20</button>",
+      "css": ".ds-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border:0;border-radius:999px;background:oklch(0.5 0.12 154/.12);color:oklch(0.41 0.11 154);font:560 12.5px/1 Inter,'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums}.ds-pill:hover{background:oklch(0.5 0.12 154/.18)}.ds-pill:focus-visible{outline:none;box-shadow:0 0 0 3px oklch(0.6 0.13 154/.4)}.ds-dot{width:7px;height:7px;border-radius:50%;background:oklch(0.5 0.12 154)}"
+    },
+    {
+      "name": "Menu",
+      "kind": "custom",
+      "refersTo": "menu-item-highlighted",
+      "description": "Translucent menu with accent highlight.",
+      "html": "<div class=\"ds-menu\"><button>Term 1 · AY 2026–27</button><button class=\"on\">Term 2 · AY 2026–27</button><button>Term 3 · AY 2026–27</button></div>",
+      "css": ".ds-menu{display:flex;flex-direction:column;width:240px;padding:5px;border-radius:10px;background:oklch(0.985 0.002 160/.8);backdrop-filter:blur(28px) saturate(1.8);box-shadow:0 0 0 .5px oklch(0 0 0/.12),0 12px 36px -8px oklch(0 0 0/.26)}.ds-menu button{height:28px;padding:0 10px;border:0;border-radius:5px;background:none;text-align:left;font:400 13px Inter,'Segoe UI',system-ui,sans-serif;color:oklch(0.2 0.006 160)}.ds-menu button:hover,.ds-menu button.on{background:oklch(0.5 0.12 154);color:#fff}.ds-menu button:focus-visible{outline:none;background:oklch(0.5 0.12 154);color:#fff}"
+    },
+    {
+      "name": "Calendar Block",
+      "kind": "custom",
+      "refersTo": "calendar-block",
+      "description": "Signature class block; selected course turns solid.",
+      "html": "<div class=\"ds-cal\"><div class=\"ds-block\"><b>CSARCH Y12</b><span>2:30–4</span></div><div class=\"ds-block sel\"><b>GEETHIC3 Y11</b><span>12:45–2:15</span></div></div>",
+      "css": ".ds-cal{display:flex;gap:6px;font:400 11.5px/1.32 Inter,'Segoe UI',system-ui,sans-serif}.ds-block{display:flex;flex-direction:column;width:110px;height:56px;padding:4px 7px;border-radius:6px;background:oklch(0.935 0.045 300);color:oklch(0.36 0.1 300)}.ds-block:hover{box-shadow:0 0 0 1px oklch(0.6 0.13 300)}.ds-block.sel{background:oklch(0.6 0.13 154);color:#fff}.ds-block b{font-weight:650}"
+    },
+    {
+      "name": "Group Box",
+      "kind": "card",
+      "refersTo": "group-box",
+      "description": "Settings-style grouped rows.",
+      "html": "<div class=\"ds-group\"><div class=\"ds-row\"><span>Theme</span><span>Auto</span></div><div class=\"ds-row\"><span>Unit limit</span><span>21</span></div></div>",
+      "css": ".ds-group{width:360px;border-radius:10px;background:#fff;box-shadow:0 0 0 .5px oklch(0 0 0/.08),0 1px 2px oklch(0 0 0/.05);font:400 13px Inter,'Segoe UI',system-ui,sans-serif;color:oklch(0.2 0.006 160)}.ds-row{display:flex;justify-content:space-between;align-items:center;min-height:42px;padding:0 16px}.ds-row+.ds-row{border-top:1px solid oklch(0.25 0.01 160/.065)}.ds-row span:last-child{color:oklch(0.45 0.006 160)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "A Native Calendar for Enlistment Week",
+    "overview": "ArcherPlan should feel like a first-party desktop app, closer to macOS Calendar and Notion Calendar than to a website: quiet window chrome, a unified toolbar, a source-list sidebar, an inspector on the right, grouped settings boxes, translucent menus, and a single green for everything that is \"yours\". Students open it under deadline pressure, so every screen answers one question at a glance in as few words as possible. The user's brief: premium, almost macOS-native, easy and nice to look at, never overwhelming with text, taglines or long descriptions.",
+    "keyCharacteristics": [
+      "Unified toolbar: term pill left, segmented navigation centred, enlist status pill, search, settings and avatar right. Nothing else sits above the content.",
+      "Source list (courses) on chrome grey, white calendar, white inspector (sections).",
+      "Floating layers are translucent material with a soft blur; menu, typeahead and palette highlights use the accent like a native menu.",
+      "Colour only carries state: red overlap, amber full, blue hybrid; course hues identify courses.",
+      "Copy is labels and numbers. A sentence appears only when an action can't be understood without it."
+    ],
+    "rules": [
+      {
+        "name": "The One Green Rule",
+        "body": "Green means \"yours / do this\" and marks the current choice. No second accent.",
+        "section": "colors"
+      },
+      {
+        "name": "The Colour Has A Job Rule",
+        "body": "Red, amber and blue appear only when their state is true.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Times, counts, units, slots and countdowns use tabular numerals.",
+        "section": "typography"
+      },
+      {
+        "name": "The Few Words Rule",
+        "body": "Headings are one to three words; rows are a label plus a value or a control; no page has an intro paragraph; empty states are a short line and at most one button.",
+        "section": "typography"
+      },
+      {
+        "name": "The Hairline Rule",
+        "body": "Borders are 0.5-1px and translucent; nothing has a heavy outline.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep the term pill visible on every screen and flag \"Current term\" when planning the term being taken now.",
+      "Do write headings in one to three words and rows as label plus value.",
+      "Do use the segmented control for any choice of two to five options.",
+      "Do keep floating layers on the translucent material with the Float shadow.",
+      "Do render every time, count and countdown with tabular numerals.",
+      "Do draw icons from the shared 24px, 1.6px-stroke outline set in `src/ui/dom.mjs`."
+    ],
+    "donts": [
+      "Don't add intro paragraphs, taglines, helper sentences under fields, or explanations a label can carry.",
+      "Don't add kickers or eyebrows, glows, sparkles, gradient text or striped fills.",
+      "Don't use red, amber or blue for decoration.",
+      "Don't give panes or rows a shadow; only controls and floating layers get depth.",
+      "Don't use emoji or Unicode glyphs as icons, or load fonts and scripts from a CDN.",
+      "Don't imitate macOS window chrome (traffic lights, fake title bars); the native feel comes from proportions, materials and controls, not costume."
+    ]
+  }
+}

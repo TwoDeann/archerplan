@@ -7,21 +7,21 @@ import { initials } from "./format.mjs";
 import { defaultTermState } from "../core/storage.mjs";
 
 export function mountSettings(root) {
-  root.innerHTML = String(html`<div class="page" style="max-width:860px">
-    <div class="page-head"><div><h1>Settings</h1><p>Saved on this PC for the signed-in account only.</p></div></div>
-    <div class="card" id="set-accounts"></div>
-    <div class="card" id="set-term"></div>
-    <div class="card" id="set-look"></div>
-    <div class="card" id="set-plan"></div>
-    <div class="card" id="set-alerts"></div>
-    <div class="card" id="set-data"></div>
+  root.innerHTML = String(html`<div class="page narrow">
+    <div class="page-head"><div><h1>Settings</h1></div></div>
+    <section class="group" id="set-accounts"></section>
+    <section class="group" id="set-term"></section>
+    <section class="group" id="set-look"></section>
+    <section class="group" id="set-plan"></section>
+    <section class="group" id="set-alerts"></section>
+    <section class="group" id="set-data"></section>
   </div>`);
 
   const off = delegate(root, "click", {
     select: (e, el) => S.selectAccount(el.dataset.key),
     add: () => S.addAccount(),
-    signout: async () => { if (await confirmDialog({ title: "Sign out of Archers Hub?", message: "Your plans stay on this PC. Auto-enlist for this account stops until you sign in again.", confirmLabel: "Sign out" })) S.signOut(); },
-    forget: async (e, el) => { if (await confirmDialog({ title: "Forget this account?", message: "Removes it from the account list on this PC. Plans are kept unless you also clear data.", confirmLabel: "Forget", danger: true })) S.forgetAccount(el.dataset.key); },
+    signout: async () => { if (await confirmDialog({ title: "Sign out of Archers Hub?", message: "Plans stay on this PC. Auto-enlist stops.", confirmLabel: "Sign out" })) S.signOut(); },
+    forget: async (e, el) => { if (await confirmDialog({ title: "Forget this account?", message: "Removes it from this PC's account list.", confirmLabel: "Forget", danger: true })) S.forgetAccount(el.dataset.key); },
     term: (e, el) => S.switchTerm(el.dataset.id),
     "refresh-terms": () => S.loadTerms(true),
     seg: (e, el) => S.updateSettings({ [el.dataset.key]: el.dataset.value }),
@@ -30,17 +30,17 @@ export function mountSettings(root) {
       const id = s.settings.discordUserId;
       const valid = /^\d{6,20}$/.test(String(id || ""));
       const res = await api.discordTest(s.settings.discordWebhook, `${valid ? `<@${id}> ` : ""}ArcherPlan alerts are connected.`, valid ? { users: [String(id)] } : { parse: [] });
-      toast(res.ok ? { title: "Test message sent", message: "Check your Discord channel.", tone: "success" } : { title: "Discord didn't accept it", message: res.message, tone: "error" });
+      toast(res.ok ? { title: "Test sent", tone: "success", timeout: 2500 } : { title: "Discord didn't accept it", message: res.message, tone: "error" });
     },
     export: () => {
       const s = S.getState();
       downloadText(`archerplan-${termLabel(S.targetTerm(s), { short: true }).replace(/\s+/g, "-")}.json`, JSON.stringify({ app: "ArcherPlan", version: 2, termId: s.termId, termName: S.targetTerm(s)?.name, exportedAt: new Date().toISOString(), plans: s.termState.plans }, null, 2));
     },
     import: () => $("#import-file", root).click(),
-    "clear-cache": async () => { if (await confirmDialog({ title: "Clear the class cache?", message: "ArcherPlan reloads every course from Archers Hub. Your plans are not affected.", confirmLabel: "Clear cache" })) { await api.clearCache(); S.startIndex(S.getState().termId, { force: true }); toast({ title: "Cache cleared", message: "Reloading classes now.", tone: "success" }); } },
+    "clear-cache": async () => { if (await confirmDialog({ title: "Clear the class cache?", message: "Plans aren't affected.", confirmLabel: "Clear cache" })) { await api.clearCache(); S.startIndex(S.getState().termId, { force: true }); toast({ title: "Reloading classes", tone: "success", timeout: 2500 }); } },
     "clear-term": async () => {
       const s = S.getState();
-      if (!(await confirmDialog({ title: `Delete all plans for ${termLabel(S.targetTerm(s))}?`, message: "This can't be undone from Settings. Export first if you want a copy.", confirmLabel: "Delete plans", danger: true }))) return;
+      if (!(await confirmDialog({ title: `Delete all plans for ${termLabel(S.targetTerm(s))}?`, message: "Export first if you want a copy.", confirmLabel: "Delete plans", danger: true }))) return;
       S.mutateTerm(() => ({ ...defaultTermState(), watches: s.termState.watches }));
       toast({ title: "Plans deleted", action: { label: "Undo", run: S.undo } });
     },
@@ -50,7 +50,7 @@ export function mountSettings(root) {
     const key = e.target.dataset.setting;
     if (key) {
       const value = e.target.type === "checkbox" ? e.target.checked : e.target.type === "number" ? Number(e.target.value) || 0 : e.target.value.trim();
-      if (key === "discordWebhook" && value && !/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//i.test(value)) { toast({ title: "That's not a Discord webhook link", message: "It should start with https://discord.com/api/webhooks/", tone: "warn" }); return; }
+      if (key === "discordWebhook" && value && !/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//i.test(value)) { toast({ title: "Not a Discord webhook link", tone: "warn" }); return; }
       S.updateSettings({ [key]: value });
       return;
     }
@@ -62,7 +62,7 @@ export function mountSettings(root) {
         if (data.termId && String(data.termId) !== String(s.termId) && !(await confirmDialog({ title: "This file is for another term", message: `It was exported for ${data.termName || `term ${data.termId}`}. Section picks may not match ${termLabel(S.targetTerm(s))}. Import anyway?`, confirmLabel: "Import" }))) return;
         S.mutateTerm((ts) => ({ ...ts, plans: [...ts.plans, ...data.plans.map((p) => ({ ...p, id: `${p.id}-i${Date.now().toString(36)}`, name: `${p.name} (imported)` }))] }));
         toast({ title: `Imported ${plural(data.plans.length, "plan")}`, tone: "success" });
-      } catch { toast({ title: "Couldn't read that file", message: "Pick a .json file exported from ArcherPlan.", tone: "error" }); }
+      } catch { toast({ title: "Couldn't read that file", tone: "error" }); }
       e.target.value = "";
     }
   });
@@ -70,37 +70,36 @@ export function mountSettings(root) {
   function update(s) {
     const account = s.session.account;
     const profiles = s.session.profiles || [];
-    patch($("#set-accounts", root), html`<div class="card-head"><h2>Accounts</h2><button class="btn sm" data-action="add">${icon("userPlus", "sm")} Add account</button></div>
-      <div class="checklist">${profiles.length ? profiles.map((p) => { const current = account && p.profileKey === account.profileKey; return html`<div class="check-item" style="grid-template-columns:32px 1fr auto"><span class="avatar">${initials(p.name)}</span><span class="what"><strong>${p.name || p.id}</strong><span>${current ? "Signed in now" : p.id ? `ID ${p.id}` : ""}</span></span><span class="btn-group">${current ? html`<button class="btn sm" data-action="signout">${icon("logout", "sm")} Sign out</button>` : html`<button class="btn sm" data-action="select" data-key="${p.profileKey}">Switch</button><button class="btn ghost sm icon-only" data-action="forget" data-key="${p.profileKey}" aria-label="Forget ${p.name}">${icon("trash", "sm")}</button>`}</span></div>`; }) : html`<div class="card-body faint">No accounts yet.</div>`}</div>
-      <div class="card-body" style="padding-top:8px"><p class="faint" style="font-size:12px">Each account has its own sign-in, plans and auto-enlist. Friends using this PC can add theirs; nothing is shared between accounts.</p></div>`);
+    patch($("#set-accounts", root), html`<div class="group-head"><h2>Accounts</h2><button class="btn sm" data-action="add">${icon("userPlus", "sm")} Add</button></div>
+      <div class="rows">${profiles.length ? profiles.map((p) => { const current = account && p.profileKey === account.profileKey; return html`<div class="row"><span class="avatar">${initials(p.name)}</span><span class="what"><strong>${p.name || p.id}</strong>${current ? html`<span>Signed in</span>` : ""}</span><span class="btn-group">${current ? html`<button class="btn sm" data-action="signout">Sign out</button>` : html`<button class="btn sm" data-action="select" data-key="${p.profileKey}">Switch</button><button class="btn ghost sm icon-only" data-action="forget" data-key="${p.profileKey}" aria-label="Forget ${p.name}" title="Forget">${icon("trash", "sm")}</button>`}</span></div>`; }) : html`<div class="row faint">No accounts yet</div>`}</div>`);
 
     const terms = s.terms;
     const available = sortTerms(terms?.available || []);
     const current = S.currentTerm(s);
-    patch($("#set-term", root), html`<div class="card-head"><h2>Planning for</h2><button class="btn ghost sm" data-action="refresh-terms">${s.termsLoading ? html`<span class="spinner"></span>` : icon("refresh", "sm")} Re-check</button></div>
-      <div class="card-body"><div class="term-choice">${available.filter((t) => describeRelation(current, t) !== "earlier").map((t) => { const rel = describeRelation(current, t); return html`<button class="term-option" role="radio" aria-checked="${String(t.id) === String(s.termId)}" data-action="term" data-id="${t.id}"><span class="radio"></span><span class="t"><strong>${termLabel(t)}</strong><span>${rel === "same" ? "You're taking this term now" : rel === "next" ? "Next term" : "Later term"}${terms?.target && String(terms.target.id) === String(t.id) ? (terms.target.source === "enlistment" ? " · enlistment is for this term" : " · suggested") : ""}</span></span>${String(t.id) === String(s.termId) ? html`<span class="badge accent">Planning</span>` : ""}</button>`; })}</div>
-      <p class="faint" style="font-size:12px">Each term keeps its own plans, watchlist and auto-enlist. When a new enlistment period starts, ArcherPlan suggests the new term.</p></div>`);
+    patch($("#set-term", root), html`<div class="group-head"><h2>Planning for</h2><button class="btn ghost sm icon-only" data-action="refresh-terms" aria-label="Re-check terms" title="Re-check terms">${s.termsLoading ? html`<span class="spinner"></span>` : icon("refresh", "sm")}</button></div>
+      <div class="rows" role="radiogroup">${available.filter((t) => describeRelation(current, t) !== "earlier").map((t) => { const rel = describeRelation(current, t); const on = String(t.id) === String(s.termId); return html`<button class="row selectable" role="radio" aria-checked="${on}" data-action="term" data-id="${t.id}"><span class="what"><strong>${termLabel(t)}</strong></span><span class="faint">${rel === "same" ? "Now" : rel === "next" ? "Next" : ""}</span><span class="tick">${on ? icon("check") : ""}</span></button>`; })}</div>`);
 
-    const seg = (key, options) => html`<div class="segmented" role="group">${options.map(([v, l]) => html`<button aria-pressed="${String(s.settings[key] ?? "") === v}" data-action="seg" data-key="${key}" data-value="${v}">${l}</button>`)}</div>`;
-    patch($("#set-look", root), html`<div class="card-head"><h2>Appearance</h2></div><div class="card-body">
-      <div class="form-row"><div class="field"><span>Theme</span>${seg("theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]])}</div>
-      <div class="field"><span>Motion</span>${seg("motion", [["system", "System"], ["full", "Full"], ["reduced", "Reduced"]])}<small>Reduced keeps gentle fades. System follows Windows' animation setting.</small></div>
-      <div class="field"><span>Time format</span>${seg("timeStyle", [["12h", "1:30 PM"], ["24h", "13:30"]])}</div></div></div>`);
+    const seg = (key, options) => html`<div class="segmented" role="group">${options.map(([v, l]) => html`<button aria-pressed="${String(s.settings[key] ?? options[0][0]) === v}" data-action="seg" data-key="${key}" data-value="${v}">${l}</button>`)}</div>`;
+    patch($("#set-look", root), html`<div class="group-head"><h2>Appearance</h2></div><div class="rows">
+      <div class="row setting"><span class="label">Theme</span>${seg("theme", [["system", "Auto"], ["light", "Light"], ["dark", "Dark"]])}</div>
+      <div class="row setting"><span class="label">Motion</span>${seg("motion", [["system", "Auto"], ["full", "Full"], ["reduced", "Reduced"]])}</div>
+      <div class="row setting"><span class="label">Time</span>${seg("timeStyle", [["12h", "1:30 PM"], ["24h", "13:30"]])}</div></div>`);
 
-    patch($("#set-plan", root), html`<div class="card-head"><h2>Planning</h2></div><div class="card-body"><div class="form-row">
-      <label class="field"><span>Unit limit</span><input class="input" type="number" min="0" max="40" data-setting="maxUnits" value="${s.settings.maxUnits || ""}" placeholder="No limit" /><small>Warns you before going over, e.g. 21.</small></label>
-      <label class="switch" style="align-self:center"><input type="checkbox" data-setting="hideSunday" ${s.settings.hideSunday ? raw("checked") : ""} /> Hide Sunday when empty</label></div></div>`);
+    patch($("#set-plan", root), html`<div class="group-head"><h2>Planning</h2></div><div class="rows">
+      <label class="row setting"><span class="label">Unit limit</span><input class="input narrow-input num" type="number" min="0" max="40" data-setting="maxUnits" value="${s.settings.maxUnits || ""}" placeholder="None" /></label>
+      <label class="row setting"><span class="label">Hide empty Sunday</span><span class="switch"><input type="checkbox" data-setting="hideSunday" ${s.settings.hideSunday ? raw("checked") : ""} /></span></label></div>`);
 
-    patch($("#set-alerts", root), html`<div class="card-head"><h2>Discord alerts</h2></div><div class="card-body">
-      <p class="muted">Get a ping when auto-enlist finishes or a watched class opens up. Create a webhook in your Discord server (Channel settings, Integrations, Webhooks) and paste it here.</p>
-      <div class="form-row"><label class="field"><span>Webhook link</span><input class="input" data-setting="discordWebhook" value="${s.settings.discordWebhook || ""}" placeholder="https://discord.com/api/webhooks/…" spellcheck="false" /></label>
-      <label class="field"><span>Your Discord user ID (optional)</span><input class="input" data-setting="discordUserId" value="${s.settings.discordUserId || ""}" placeholder="e.g. 123456789012345678" inputmode="numeric" /><small>So the alert @mentions you.</small></label></div>
-      <div class="form-row"><label class="field"><span>Check watched courses every</span><select class="select" data-setting="watchEveryMin">${[2, 5, 10, 15, 30].map((m) => html`<option value="${m}" ${Number(s.settings.watchEveryMin) === m ? raw("selected") : ""}>${m} minutes</option>`)}</select></label></div>
-      <div><button class="btn sm" data-action="test-discord" ${s.settings.discordWebhook ? "" : raw("disabled")}>Send a test message</button></div></div>`);
+    patch($("#set-alerts", root), html`<div class="group-head"><h2>Discord alerts</h2><button class="btn ghost sm" data-action="test-discord" ${s.settings.discordWebhook ? "" : raw("disabled")}>Test</button></div><div class="rows">
+      <label class="row setting"><span class="label">Webhook</span><input class="input" data-setting="discordWebhook" value="${s.settings.discordWebhook || ""}" placeholder="https://discord.com/api/webhooks/…" spellcheck="false" /></label>
+      <label class="row setting"><span class="label">Your user ID</span><input class="input" data-setting="discordUserId" value="${s.settings.discordUserId || ""}" placeholder="Optional, for @mentions" inputmode="numeric" /></label>
+      <label class="row setting"><span class="label">Watchlist check</span><select class="select narrow-input" data-setting="watchEveryMin">${[2, 5, 10, 15, 30].map((m) => html`<option value="${m}" ${Number(s.settings.watchEveryMin) === m ? raw("selected") : ""}>${m} min</option>`)}</select></label></div>`);
 
-    patch($("#set-data", root), html`<div class="card-head"><h2>Data</h2></div><div class="card-body">
-      <div class="btn-group" style="flex-wrap:wrap"><button class="btn sm" data-action="export">${icon("download", "sm")} Export plans</button><button class="btn sm" data-action="import">${icon("upload", "sm")} Import plans</button><input type="file" id="import-file" accept=".json,application/json" hidden /><button class="btn sm" data-action="clear-cache">${icon("refresh", "sm")} Clear class cache</button><button class="btn sm" data-action="open-portal">${icon("external", "sm")} Open Archers Hub</button><button class="btn sm danger" data-action="clear-term">${icon("trash", "sm")} Delete this term's plans</button></div>
-      <p class="faint" style="font-size:12px">ArcherPlan ${s.version ? `v${s.version}` : ""}${s.mode === "dev" ? " · preview mode with sample data" : ""}. Your password is entered on the real Archers Hub page and never stored by ArcherPlan.</p></div>`);
+    patch($("#set-data", root), html`<div class="group-head"><h2>Data</h2></div><div class="rows">
+      <div class="row setting"><span class="label">Plans</span><span class="btn-group"><button class="btn sm" data-action="export">Export</button><button class="btn sm" data-action="import">Import</button><input type="file" id="import-file" accept=".json,application/json" hidden /></span></div>
+      <div class="row setting"><span class="label">Class cache</span><button class="btn sm" data-action="clear-cache">Clear</button></div>
+      <div class="row setting"><span class="label">Archers Hub</span><button class="btn sm" data-action="open-portal">Open</button></div>
+      <div class="row setting"><span class="label">This term's plans</span><button class="btn sm danger" data-action="clear-term">Delete</button></div></div>
+      <p class="group-foot faint">ArcherPlan ${s.version ? `${s.version}` : ""}${s.mode === "dev" ? " · preview data" : ""}</p>`);
   }
   return { update, unmount: off };
 }

@@ -1,12 +1,11 @@
-// Enlist center: countdown, readiness checklist, exactly what will be sent,
-// arm/disarm, manual save, and the activity log.
+// Enlist: countdown, readiness, exactly what will be saved, arm/disarm, save now.
 import { html, raw, icon, patch, delegate, $, openDialog, confirmDialog, toast, plural } from "../ui/dom.mjs";
 import * as S from "../app/store.mjs";
 import { api } from "../bridge.mjs";
 import { termLabel, describeRelation } from "../core/terms.mjs";
 import { countdownParts, formatManila, isoToManilaInput, manilaInputToIso } from "../core/time.mjs";
 import { diffAgainstSaved } from "../core/plan.mjs";
-import { fmtMeetings, profName } from "./format.mjs";
+import { fmtMeetings } from "./format.mjs";
 
 const local = { saving: false };
 
@@ -14,23 +13,19 @@ export function mountEnlist(root) {
   root.innerHTML = String(html`<div class="page">
     <div class="page-head" id="enlist-head"></div>
     <div class="enlist-layout">
-      <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
-        <div class="card" id="enlist-checklist"></div>
-        <div class="card" id="enlist-diff"></div>
-        <div class="card" id="enlist-log"></div>
+      <div class="stack">
+        <section class="group" id="enlist-checklist"></section>
+        <section class="group" id="enlist-diff"></section>
+        <section class="group" id="enlist-log" hidden></section>
       </div>
-      <div style="display:flex;flex-direction:column;gap:16px;position:sticky;top:20px">
-        <div class="card" id="enlist-arm"></div>
-        <div class="notice" style="font-size:12.5px">${icon("lock")}<span>ArcherPlan only presses <strong>Save & Next</strong>. It never presses Final Submit. After it saves, you open Archers Hub, check your classes, and submit yourself.</span></div>
-      </div>
+      <aside class="stack sticky"><section class="group" id="enlist-arm"></section></aside>
     </div>
   </div>`);
 
   const off = delegate(root, "click", {
     arm: async (e, el) => {
-      const s = S.getState();
-      const v = S.planView(s).validation;
-      if (v.conflicts.length && !(await confirmDialog({ title: "Your plan has a time conflict", message: "Archers Hub rejects classes that overlap, so one of them would fail. Arm anyway?", confirmLabel: "Arm anyway" }))) return;
+      const v = S.planView().validation;
+      if (v.conflicts.length && !(await confirmDialog({ title: "Your plan has a time conflict", message: "Archers Hub will reject one of the overlapping classes.", confirmLabel: "Turn on anyway" }))) return;
       el.disabled = true;
       await S.arm();
       el.disabled = false;
@@ -38,7 +33,7 @@ export function mountEnlist(root) {
     disarm: () => S.disarm(),
     "save-now": () => saveNow(),
     "set-date": () => dateDialog(),
-    "check-window": async (e, el) => { el.disabled = true; await S.loadWindow(); el.disabled = false; toast({ title: "Checked Archers Hub", message: S.getState().window.state === "open" ? "Enlistment is open." : "Nothing new yet.", timeout: 2500 }); },
+    "check-window": async (e, el) => { el.disabled = true; await S.loadWindow(); el.disabled = false; },
     "refresh-saved": async (e, el) => { el.disabled = true; await S.loadSaved(); el.disabled = false; },
     "go-plan": () => S.navigate("plan"),
     "open-portal": () => api.openPortal("enlistment"),
@@ -51,42 +46,45 @@ export function mountEnlist(root) {
     patch($("#enlist-checklist", root), checklist(s));
     patch($("#enlist-diff", root), diff(s));
     patch($("#enlist-arm", root), armCard(s));
-    patch($("#enlist-log", root), logCard(s));
+    const log = $("#enlist-log", root);
+    log.hidden = !s.log.length;
+    patch(log, logCard(s));
   }
   return { update, unmount: off };
 }
 
 function head(s) {
   const target = S.targetTerm(s);
-  const current = S.currentTerm(s);
-  const relation = describeRelation(current, target);
-  return html`<div><h1>Enlist for ${termLabel(target)}</h1><p>${relation === "same" ? "Careful: this is the term you're taking now. Switch the term at the top if you meant next term." : `Your current classes (${termLabel(current)}) aren't touched. ArcherPlan only saves your plan for ${termLabel(target)}.`}</p></div>`;
+  const same = describeRelation(S.currentTerm(s), target) === "same";
+  return html`<div><h1>Enlist</h1><p class="muted">${termLabel(target)}</p></div>${same ? html`<div class="notice warn">${icon("warn")}<span>This is the term you're taking now.</span></div>` : ""}`;
 }
 
 function readiness(s) {
   const pv = S.planView(s);
   const items = S.enlistItems(s);
   const opens = S.opensAt(s);
-  const placedCourses = pv.plan.items.filter((i) => i.sectionCreationId).length;
   const unplaced = pv.plan.items.filter((i) => !i.sectionCreationId && !pv.isSaved(i));
-  const withoutBackups = items.filter((i) => !(i.backups || []).length);
+  const noBackup = items.filter((i) => !(i.backups || []).length);
   const list = [];
-  list.push(s.session.connected ? { ok: "ok", title: "Signed in to Archers Hub", text: s.session.account?.name || "" } : { ok: "bad", title: "Not signed in", text: "Sign in so ArcherPlan can save for you." });
-  list.push(items.length ? { ok: unplaced.length ? "warn" : "ok", title: `${plural(items.length, "class", "classes")} ready to save`, text: unplaced.length ? `${unplaced.map((i) => i.code).join(", ")} still need${unplaced.length === 1 ? "s" : ""} a section.` : pv.saved.length ? `Plus ${plural(pv.saved.length, "class", "classes")} already saved, kept as is.` : "" }
-    : { ok: "bad", title: "No classes to save yet", text: placedCourses ? "Everything in your plan is already saved in Archers Hub." : "Place sections in the planner first.", action: html`<button class="btn sm" data-action="go-plan">Open planner</button>` });
-  list.push(pv.validation.conflicts.length ? { ok: "bad", title: `${plural(pv.validation.conflicts.length, "time conflict")}`, text: "Archers Hub rejects overlapping classes. Fix it in the planner.", action: html`<button class="btn sm" data-action="go-plan">Fix</button>` } : { ok: "ok", title: "No time conflicts" });
-  if (pv.validation.overCap) list.push({ ok: "warn", title: `${pv.validation.units} units`, text: `That's over the ${s.settings.maxUnits}-unit limit you set. Archers Hub may refuse the extra classes.` });
-  if (items.length) list.push(withoutBackups.length ? { ok: "warn", title: `${plural(withoutBackups.length, "class has", "classes have")} no backup`, text: `If ${withoutBackups.slice(0, 3).map((i) => `${i.code} ${i.section}`).join(", ")} fill${withoutBackups.length === 1 ? "s" : ""} up first, ${withoutBackups.length === 1 ? "it" : "they"} can't be saved.`, action: html`<button class="btn sm" data-action="go-plan">Add backups</button>` } : { ok: "ok", title: "Every class has a backup" });
-  if (pv.validation.fullSections.length) list.push({ ok: "warn", title: `${plural(pv.validation.fullSections.length, "section is", "sections are")} full right now`, text: pv.validation.fullSections.map((o) => `${o.code} ${o.section}`).join(", ") + ". Slots can open again; backups cover you." });
-  list.push(s.window.state === "open" ? { ok: "ok", title: "Enlistment is open now" } : opens ? { ok: "ok", title: `Opens ${formatManila(opens)}`, text: s.window.source === "portal" || s.window.opensAt ? "Date from Archers Hub." : "Date you entered. ArcherPlan also watches Archers Hub, so it starts even if the time shifts.", action: html`<button class="btn sm ghost" data-action="set-date">Change</button>` } : { ok: "warn", title: "Opening time not known yet", text: "Auto-enlist still works: it keeps checking Archers Hub and saves the moment your window opens.", action: html`<button class="btn sm" data-action="set-date">Enter date</button>` });
-  if (pv.missing.length) list.push({ ok: "warn", title: `${plural(pv.missing.length, "section")} not found in the catalog`, text: `${pv.missing.map((m) => `${m.code} ${m.section}`).join(", ")}. Archers Hub may have changed it; pick again in the planner.` });
+  list.push(s.session.connected ? { ok: "ok", title: "Signed in", meta: s.session.account?.name || "" } : { ok: "bad", title: "Not signed in" });
+  list.push(items.length
+    ? { ok: unplaced.length ? "warn" : "ok", title: `${plural(items.length, "class", "classes")} to save`, text: unplaced.length ? `${unplaced.map((i) => i.code).join(", ")} needs a section` : "", action: unplaced.length ? html`<button class="btn sm" data-action="go-plan">Plan</button>` : "" }
+    : { ok: "bad", title: "Nothing to save yet", action: html`<button class="btn sm" data-action="go-plan">Plan</button>` });
+  list.push(pv.validation.conflicts.length ? { ok: "bad", title: plural(pv.validation.conflicts.length, "time conflict"), action: html`<button class="btn sm" data-action="go-plan">Fix</button>` } : { ok: "ok", title: "No conflicts" });
+  if (pv.validation.overCap) list.push({ ok: "warn", title: `${pv.validation.units} units`, text: `Over your ${s.settings.maxUnits}-unit limit` });
+  if (items.length) list.push(noBackup.length ? { ok: "warn", title: `${plural(noBackup.length, "class", "classes")} without a backup`, text: noBackup.map((i) => i.code).join(", "), action: html`<button class="btn sm" data-action="go-plan">Add</button>` } : { ok: "ok", title: "Backups set" });
+  if (pv.validation.fullSections.length) list.push({ ok: "warn", title: `${plural(pv.validation.fullSections.length, "section")} full now`, text: pv.validation.fullSections.map((o) => `${o.code} ${o.section}`).join(", ") });
+  list.push(s.window.state === "open" ? { ok: "ok", title: "Enlistment is open" }
+    : opens ? { ok: "ok", title: `Opens ${formatManila(opens)}`, action: html`<button class="btn ghost sm" data-action="set-date">Edit</button>` }
+    : { ok: "warn", title: "Opening time unknown", text: "Auto-enlist waits for it", action: html`<button class="btn sm" data-action="set-date">Set</button>` });
+  if (pv.missing.length) list.push({ ok: "warn", title: `${plural(pv.missing.length, "section")} no longer offered`, text: pv.missing.map((m) => `${m.code} ${m.section}`).join(", ") });
   return list;
 }
 
 function checklist(s) {
   const marks = { ok: "check", warn: "warn", bad: "x" };
-  return html`<div class="card-head"><h2>Before you enlist</h2><button class="btn ghost sm" data-action="check-window">${icon("refresh", "sm")} Check now</button></div>
-    <div class="checklist">${readiness(s).map((c) => html`<div class="check-item ${c.ok}"><span class="mark">${icon(marks[c.ok])}</span><span class="what"><strong>${c.title}</strong>${c.text ? html`<span>${c.text}</span>` : ""}</span>${c.action || ""}</div>`)}</div>`;
+  return html`<div class="group-head"><h2>Checklist</h2><button class="btn ghost sm icon-only" data-action="check-window" aria-label="Check Archers Hub again" title="Check again">${icon("refresh", "sm")}</button></div>
+    <div class="rows">${readiness(s).map((c) => html`<div class="row check-item ${c.ok}"><span class="mark">${icon(marks[c.ok])}</span><span class="what"><strong>${c.title}</strong>${c.text ? html`<span>${c.text}</span>` : ""}</span>${c.meta ? html`<span class="faint">${c.meta}</span>` : c.action || ""}</div>`)}</div>`;
 }
 
 function diff(s) {
@@ -95,16 +93,15 @@ function diff(s) {
   const plans = s.termState.plans;
   const enlistPlan = plans.find((p) => p.id === s.termState.enlistPlanId) || S.activePlan(s);
   const byCourse = new Map(enlistPlan.items.map((i) => [String(i.courseCreationId), i]));
-  return html`<div class="card-head"><h2>What gets saved</h2>
+  return html`<div class="group-head"><h2>To save</h2>
       ${plans.length > 1 ? html`<div class="segmented" role="group" aria-label="Plan to enlist">${plans.map((p) => html`<button aria-pressed="${p.id === enlistPlan.id}" data-action="enlist-plan" data-id="${p.id}">${p.name}</button>`)}</div>` : ""}
-      <button class="btn ghost sm icon-only" data-action="refresh-saved" aria-label="Re-check saved classes" title="Re-check what's saved in Archers Hub">${s.saved.loading ? html`<span class="spinner"></span>` : icon("refresh", "sm")}</button></div>
-    <div class="diff-list">
-      ${d.add.map((o) => { const item = byCourse.get(String(o.courseCreationId)); const backups = item?.backups || []; return html`<div class="diff-row add"><span class="sign" title="Will be added">${icon("plus", "sm")}</span><span class="code">${o.code}</span><span>${o.section}</span><span class="muted">${fmtMeetings(o)} · ${profName(o.professor)}</span><span class="faint" style="font-size:12px">${backups.length ? `then ${backups.map((b) => b.section).join(", ")}` : "no backup"}</span></div>`; })}
-      ${d.keep.map((o) => html`<div class="diff-row keep"><span class="sign" title="Already saved, kept">${icon("lock", "sm")}</span><span class="code">${o.code}</span><span>${o.section}</span><span class="muted">Already saved · kept as is</span><span></span></div>`)}
-      ${!d.add.length && !d.keep.length ? html`<div class="empty"><p>Nothing to save yet. Place classes in the planner.</p><button class="btn sm" data-action="go-plan">Open planner</button></div>` : ""}
+      <button class="btn ghost sm icon-only" data-action="refresh-saved" aria-label="Re-check saved classes" title="Re-check saved classes">${s.saved.loading ? html`<span class="spinner"></span>` : icon("refresh", "sm")}</button></div>
+    <div class="rows">
+      ${d.add.map((o) => { const backups = byCourse.get(String(o.courseCreationId))?.backups || []; return html`<div class="row diff-row"><span class="code">${o.code}</span><span class="num">${o.section}</span><span class="muted ellipsis">${fmtMeetings(o)}</span><span class="faint ellipsis">${backups.length ? `then ${backups.map((b) => b.section).join(", ")}` : ""}</span></div>`; })}
+      ${d.keep.map((o) => html`<div class="row diff-row kept"><span class="code">${o.code}</span><span class="num">${o.section}</span><span class="muted ellipsis">${fmtMeetings(o)}</span><span class="faint saved-tag">${icon("lock", "sm")} Saved</span></div>`)}
+      ${!d.add.length && !d.keep.length ? html`<div class="empty compact"><p>No classes placed.</p><button class="btn sm" data-action="go-plan">Open Plan</button></div>` : ""}
     </div>
-    ${d.changed.length ? html`<div style="padding:10px 16px 14px"><div class="notice warn">${icon("warn")}<span>${d.changed.map((o) => `${o.code}`).join(", ")} ${d.changed.length === 1 ? "is" : "are"} already saved with a different section. ArcherPlan won't swap saved classes; change ${d.changed.length === 1 ? "it" : "them"} in Archers Hub if you want.</span></div></div>` : ""}
-    ${!s.saved.authoritative && s.saved.loaded ? html`<div style="padding:0 16px 14px" class="faint">Archers Hub's saved list shows up once enlistment opens; ArcherPlan re-checks it right before saving.</div>` : ""}`;
+    ${d.changed.length ? html`<div class="group-foot"><div class="notice warn">${icon("warn")}<span>${d.changed.map((o) => o.code).join(", ")}: saved with another section. Change it in Archers Hub.</span></div></div>` : ""}`;
 }
 
 function armCard(s) {
@@ -112,44 +109,44 @@ function armCard(s) {
   const opens = S.opensAt(s);
   const items = S.enlistItems(s);
   const offset = s.window.serverOffsetMs || 0;
-  const phases = ["armed", "polling", "submitting", "done"];
-  const step = job ? Math.max(0, phases.indexOf(job.phase === "warming" ? "armed" : job.phase === "retrying" ? "submitting" : job.phase)) : -1;
-  const track = html`<div class="phase-track" aria-hidden="true">${phases.map((p, i) => html`<span class="${i < step || job?.phase === "done" ? "on" : i === step && S.isActivePhase(job?.phase) ? "live" : ""}"></span>`)}</div>`;
   const counter = opens ? countdownBig(opens, offset) : "";
-  if (job?.phase === "done") return html`<div class="countdown-card">${track}<h2>Saved to Archers Hub</h2><p class="muted">${job.message || "Your classes are saved."}${job.elapsedMs ? ` Took ${(job.elapsedMs / 1000).toFixed(1)} s.` : ""}</p>${results(job)}<button class="btn primary lg" data-action="open-portal">${icon("external")} Open Archers Hub to Final Submit</button></div>`;
-  if (s.auto.armed) return html`<div class="countdown-card">${track}<div style="display:flex;align-items:center;gap:8px"><span class="live-dot pulse"></span><h2>Auto-enlist is on</h2></div>${counter}<p class="muted">${job?.message || "Waiting for your window."}</p><p class="faint" style="font-size:12px">${plural(job?.items?.length || items.length, "class", "classes")} · keeps running if you close the window to the tray. Don't sign out or shut down the PC.</p><button class="btn" data-action="disarm">${icon("stop", "sm")} Turn off</button></div>`;
+  const foot = html`<p class="footnote">${icon("lock", "sm")} Stops at Save & Next. You Final Submit.</p>`;
+  if (job?.phase === "done") return html`<div class="arm"><div class="arm-state ok">${icon("check")}<h2>Saved</h2>${job.elapsedMs ? html`<span class="faint num">${(job.elapsedMs / 1000).toFixed(1)} s</span>` : ""}</div>${results(job)}<button class="btn primary lg" data-action="open-portal">Final Submit in Archers Hub</button></div>`;
+  if (s.auto.armed) return html`<div class="arm"><div class="arm-state"><span class="live-dot pulse"></span><h2>Auto-enlist on</h2></div>${counter}<p class="muted">${phaseText(job)}</p><button class="btn lg" data-action="disarm">Turn off</button><p class="footnote">Keep ArcherPlan running. Closing the window is fine.</p></div>`;
   const failed = job?.phase === "failed" ? html`<div class="notice danger">${icon("alert")}<span>${job.message}</span></div>${results(job)}` : "";
-  if (s.window.state === "open") return html`<div class="countdown-card"><h2>Enlistment is open</h2>${failed}<p class="muted">Save your ${plural(items.length, "class", "classes")} now. Backups are tried automatically if a section is full.</p><button class="btn primary lg" data-action="save-now" ${items.length && !local.saving ? "" : raw("disabled")}>${local.saving ? html`<span class="spinner"></span> Saving…` : html`${icon("zap")} Save to Archers Hub`}</button></div>`;
-  return html`<div class="countdown-card"><h2>Auto-enlist</h2>${failed}${counter || html`<p class="muted">Opening time unknown. ArcherPlan will check Archers Hub until it opens.</p>`}
-    <p class="muted">When your window opens, ArcherPlan saves your ${plural(items.length, "class", "classes")} within about a second, trying backups if a section is full.</p>
-    <button class="btn primary lg" data-action="arm" ${items.length && s.session.connected ? "" : raw("disabled")}>${icon("zap")} Turn on auto-enlist</button>
-    ${opens ? "" : html`<button class="btn ghost sm" data-action="set-date" style="align-self:flex-start">Enter the opening time</button>`}</div>`;
+  if (s.window.state === "open") return html`<div class="arm"><h2>Enlistment is open</h2>${failed}<button class="btn primary lg" data-action="save-now" ${items.length && !local.saving ? "" : raw("disabled")}>${local.saving ? html`<span class="spinner on-accent"></span> Saving…` : "Save to Archers Hub"}</button>${foot}</div>`;
+  return html`<div class="arm"><h2>Auto-enlist</h2>${failed}${counter || html`<p class="muted">Waits for your window to open.</p>`}
+    <button class="btn primary lg" data-action="arm" ${items.length && s.session.connected ? "" : raw("disabled")}>Turn on</button>${foot}</div>`;
+}
+
+function phaseText(job) {
+  return { warming: "Getting ready…", polling: "Watching for your window…", submitting: "Saving now…", retrying: "Trying backups…" }[job?.phase] || "Waiting for your window";
 }
 
 function countdownBig(opens, offset) {
   const c = countdownParts(opens, Date.now() + offset);
-  if (c.past) return html`<p class="muted">Opened ${formatManila(opens)}.</p>`;
+  if (c.past) return html`<p class="muted">Opened ${formatManila(opens)}</p>`;
   const pad = (n) => String(n).padStart(2, "0");
-  return html`<div class="countdown-big" data-countdown-big="${opens}" data-offset="${offset}" aria-label="Time until enlistment opens">${c.days ? html`<span class="unit"><b>${c.days}</b><small>days</small></span><span class="sep">·</span>` : ""}<span class="unit"><b>${pad(c.hours)}</b><small>hrs</small></span><span class="sep">:</span><span class="unit"><b>${pad(c.minutes)}</b><small>min</small></span><span class="sep">:</span><span class="unit"><b>${pad(c.seconds)}</b><small>sec</small></span></div><p class="faint" style="font-size:12px">Opens ${formatManila(opens)} (Philippine time)</p>`;
+  const unit = (v, label) => html`<span class="unit"><b>${v}</b><small>${label}</small></span>`;
+  return html`<div class="countdown-big" data-countdown-big="${opens}" data-offset="${offset}" aria-label="Time until enlistment opens">${c.days ? html`${unit(c.days, c.days === 1 ? "day" : "days")}<span class="sep"></span>` : ""}${unit(pad(c.hours), "hr")}<span class="sep">:</span>${unit(pad(c.minutes), "min")}<span class="sep">:</span>${unit(pad(c.seconds), "sec")}</div><p class="muted">${formatManila(opens)}</p>`;
 }
 
 function results(job) {
   if (!job?.results?.length) return "";
-  const text = { saved: "Saved", kept: "Already saved", "used-backup": "Saved (backup)", full: "Full", failed: "Failed", rejected: "Rejected" };
-  return html`<div class="diff-list" style="border:1px solid var(--line);border-radius:var(--r)">${job.results.map((r) => html`<div class="diff-row ${/saved|kept|backup/i.test(r.status) ? "add" : "keep"}" style="grid-template-columns:22px 110px 60px 1fr"><span class="sign">${/saved|kept|backup/i.test(r.status) ? icon("check", "sm") : icon("alert", "sm")}</span><span class="code">${r.code}</span><span>${r.section}</span><span class="muted">${text[r.status] || r.status}</span></div>`)}</div>`;
+  const text = { saved: "Saved", kept: "Kept", "used-backup": "Backup", full: "Full", failed: "Failed", rejected: "Rejected" };
+  return html`<div class="rows inset">${job.results.map((r) => { const ok = /saved|kept|backup/i.test(r.status); return html`<div class="row diff-row compact"><span class="code">${r.code}</span><span class="num">${r.section}</span><span class="${ok ? "ok-text" : "bad-text"}">${text[r.status] || r.status}</span></div>`; })}</div>`;
 }
 
 function logCard(s) {
-  if (!s.log.length) return html`<div class="card-head"><h2>Activity</h2></div><div class="card-body faint">Nothing yet. Auto-enlist steps and watch alerts show up here.</div>`;
-  return html`<div class="card-head"><h2>Activity</h2><button class="btn ghost sm" data-action="clear-log">Clear</button></div><div class="log" role="log" aria-live="polite">${s.log.slice(0, 60).map((l) => html`<div class="log-row ${l.level}"><time class="num">${new Date(l.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time><span>${l.message}</span></div>`)}</div>`;
+  if (!s.log.length) return "";
+  return html`<div class="group-head"><h2>Activity</h2><button class="btn ghost sm" data-action="clear-log">Clear</button></div><div class="log" role="log" aria-live="polite">${s.log.slice(0, 60).map((l) => html`<div class="log-row ${l.level}"><time class="num">${new Date(l.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time><span>${l.message}</span></div>`)}</div>`;
 }
 
 async function saveNow() {
   const s = S.getState();
   const items = S.enlistItems(s);
   if (!items.length) return;
-  const ok = await confirmDialog({ title: `Save ${plural(items.length, "class", "classes")} to Archers Hub?`, message: "ArcherPlan presses Save & Next for you. Classes you already saved stay. You still Final Submit in Archers Hub yourself.", confirmLabel: "Save now" });
-  if (!ok) return;
+  if (!(await confirmDialog({ title: `Save ${plural(items.length, "class", "classes")}?`, message: "Saved classes stay. You Final Submit in Archers Hub.", confirmLabel: "Save" }))) return;
   local.saving = true;
   S.setState({});
   const t0 = performance.now();
@@ -157,11 +154,11 @@ async function saveNow() {
   local.saving = false;
   S.setState({});
   if (res.ok && res.status === "saved") {
-    toast({ title: "Saved to Archers Hub", message: `Took ${((res.elapsedMs || performance.now() - t0) / 1000).toFixed(1)} s. Review and Final Submit there.`, tone: "success", timeout: 0, action: { label: "Open Archers Hub", run: () => api.openPortal("enlistment") } });
+    toast({ title: "Saved to Archers Hub", message: `${((res.elapsedMs || performance.now() - t0) / 1000).toFixed(1)} s`, tone: "success", timeout: 0, action: { label: "Open", run: () => api.openPortal("enlistment") } });
     S.addLog("success", res.message || "Saved to Archers Hub.");
     S.loadSaved();
   } else {
-    toast({ title: "Archers Hub didn't save it", message: res.message || "Try again, or save it manually in Archers Hub.", tone: "error", timeout: 0 });
+    toast({ title: "Not saved", message: res.message || "Try again.", tone: "error", timeout: 0 });
     S.addLog("error", res.message || res.status || "Save failed.");
   }
 }
@@ -170,9 +167,9 @@ function dateDialog() {
   const s = S.getState();
   const current = s.termState.window?.opensAt || s.window.opensAt || "";
   openDialog({
-    title: "When does your enlistment open?",
-    description: "Check your enlistment schedule in Archers Hub or your college announcement. Philippine time.",
-    body: html`<label class="field"><span>Opens</span><input class="input" type="datetime-local" id="opens-at" value="${current ? isoToManilaInput(current) : ""}" /></label><p class="faint" style="font-size:12px">ArcherPlan wakes Archers Hub a minute early and checks every third of a second from the opening time, so a few minutes off is fine.</p>`,
+    title: "Enlistment opens",
+    description: "Philippine time",
+    body: html`<label class="field"><span class="sr-only">Opens</span><input class="input" type="datetime-local" id="opens-at" value="${current ? isoToManilaInput(current) : ""}" /></label>`,
     footer: html`${current ? html`<button class="btn ghost" data-clear style="margin-right:auto">Clear</button>` : ""}<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>Save</button>`,
     initialFocus: "#opens-at",
     setup: (root, close) => {
@@ -181,7 +178,7 @@ function dateDialog() {
         if (!iso) { toast({ title: "Enter a date and time", tone: "warn" }); return; }
         S.setManualWindow(iso);
         close(true);
-        if (S.getState().auto.armed) { await S.arm(); toast({ title: "Auto-enlist updated", message: `Now waiting for ${formatManila(iso)}.`, tone: "success" }); }
+        if (S.getState().auto.armed) await S.arm();
       };
       root.querySelector("[data-clear]")?.addEventListener("click", () => { S.setManualWindow(""); close(true); });
     }

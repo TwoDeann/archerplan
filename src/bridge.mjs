@@ -11,7 +11,7 @@ export class BridgeError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-export async function request(path, { method = "GET", body, timeoutMs = 30000, signal } = {}) {
+export async function request(path, { method = "GET", body, timeoutMs = 30000, signal, keepalive = false } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), timeoutMs);
   const onAbort = () => controller.abort(signal.reason);
@@ -22,6 +22,7 @@ export async function request(path, { method = "GET", body, timeoutMs = 30000, s
       headers: { "Content-Type": "application/json", "X-ArcherPlan-Token": token },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
+      keepalive,
       signal: controller.signal
     });
     const text = await response.text();
@@ -48,6 +49,8 @@ const q = (params) => {
 
 export const api = {
   health: () => request("/api/health", { timeoutMs: 5000 }),
+  loadState: () => request("/api/storage", { timeoutMs: 8000 }),
+  saveState: (state, { keepalive = false } = {}) => request("/api/storage", { method: "POST", body: state, keepalive, timeoutMs: 15000 }),
   session: () => request("/api/session", { timeoutMs: 20000 }),
   signIn: () => request("/api/session/sign-in", { method: "POST", body: {} }),
   addAccount: () => request("/api/session/add-account", { method: "POST", body: {} }),

@@ -18,7 +18,7 @@ export function openGenerator() {
   const s = S.getState();
   const pv = S.planView(s);
   const items = pv.plan.items.filter((i) => !pv.isSaved(i));
-  if (!items.length) { toast({ title: "Add courses first", message: "Find schedules mixes the sections of the courses in your plan.", tone: "info" }); return; }
+  if (!items.length) { toast({ title: "Add courses first", tone: "info" }); return; }
   const saved = s.termState.preferences?.generator || {};
   const prefs = { daysOff: saved.daysOff || [], earliest: saved.earliest || "", latest: saved.latest || "", openOnly: saved.openOnly ?? true, keepPicked: saved.keepPicked ?? false, preferProfessors: saved.preferProfessors || "" };
   let results = [];
@@ -26,17 +26,17 @@ export function openGenerator() {
   let controller = null;
 
   const prefsMarkup = () => html`
-    <div class="field"><span>Days to keep free</span><div class="gen-days" role="group" aria-label="Days to keep free">${WEEK.map((d) => html`<button type="button" aria-pressed="${prefs.daysOff.includes(d)}" data-day="${d}">${d}</button>`)}</div><small>Crossed-out days get no classes.</small></div>
-    <label class="field"><span>Start no earlier than</span><select class="select" data-pref="earliest">${STARTS.map((t) => html`<option value="${t}" ${prefs.earliest === t ? raw("selected") : ""}>${t ? fmtTime(t) : "Any time"}</option>`)}</select></label>
-    <label class="field"><span>Finish by</span><select class="select" data-pref="latest">${ENDS.map((t) => html`<option value="${t}" ${prefs.latest === t ? raw("selected") : ""}>${t ? fmtTime(t) : "Any time"}</option>`)}</select></label>
-    <label class="switch"><input type="checkbox" data-pref="openOnly" ${prefs.openOnly ? raw("checked") : ""}/> Only sections with open slots</label>
-    <label class="switch"><input type="checkbox" data-pref="keepPicked" ${prefs.keepPicked ? raw("checked") : ""}/> Keep sections I already picked</label>
-    <label class="field"><span>Professors you like</span><input class="input" data-pref="preferProfessors" placeholder="e.g. Santos, Reyes" value="${prefs.preferProfessors}" /><small>Separate names with commas. Used as a tiebreaker.</small></label>`;
+    <div class="field"><span>Days off</span><div class="gen-days" role="group" aria-label="Days off">${WEEK.map((d) => html`<button type="button" aria-pressed="${prefs.daysOff.includes(d)}" data-day="${d}">${d}</button>`)}</div></div>
+    <label class="field"><span>Earliest start</span><select class="select" data-pref="earliest">${STARTS.map((t) => html`<option value="${t}" ${prefs.earliest === t ? raw("selected") : ""}>${t ? fmtTime(t) : "Any time"}</option>`)}</select></label>
+    <label class="field"><span>Latest end</span><select class="select" data-pref="latest">${ENDS.map((t) => html`<option value="${t}" ${prefs.latest === t ? raw("selected") : ""}>${t ? fmtTime(t) : "Any time"}</option>`)}</select></label>
+    <label class="switch"><input type="checkbox" data-pref="openOnly" ${prefs.openOnly ? raw("checked") : ""}/> Open sections only</label>
+    <label class="switch"><input type="checkbox" data-pref="keepPicked" ${prefs.keepPicked ? raw("checked") : ""}/> Keep my picks</label>
+    <label class="field"><span>Preferred professors</span><input class="input" data-pref="preferProfessors" placeholder="Santos, Reyes" value="${prefs.preferProfessors}" /></label>`;
 
   const resultsMarkup = (status) => {
-    if (status === "running") return html`<div class="empty" style="grid-column:1/-1;min-height:320px"><span class="spinner"></span><h3>Trying combinations…</h3><p>Checking every mix of sections for ${plural(items.length, "course")}.</p></div>`;
-    if (status?.infeasible?.length) return html`<div class="empty" style="grid-column:1/-1;min-height:320px">${icon("warn")}<h3>No schedule fits these rules</h3><p>${status.infeasible.map((x) => `${x.code}: ${x.reason}.`).join(" ")}</p><p class="faint">Free up a day or widen the times on the left.</p></div>`;
-    if (status === "empty") return html`<div class="empty" style="grid-column:1/-1;min-height:320px">${icon("calendar")}<h3>No conflict-free mix found</h3><p>Your courses always overlap somewhere with these rules. Try allowing more days or times.</p></div>`;
+    if (status === "running") return html`<div class="empty" style="grid-column:1/-1;min-height:320px"><span class="spinner"></span></div>`;
+    if (status?.infeasible?.length) return html`<div class="empty" style="grid-column:1/-1;min-height:320px">${icon("warn")}<h3>Nothing fits</h3><p>${status.infeasible.map((x) => `${x.code}: ${x.reason}`).join(" · ")}</p></div>`;
+    if (status === "empty") return html`<div class="empty" style="grid-column:1/-1;min-height:320px"><h3>No conflict-free mix</h3><p>Allow more days or times.</p></div>`;
     return html`${results.map((r, i) => card(r, i))}`;
   };
 
@@ -57,11 +57,11 @@ export function openGenerator() {
   };
 
   openDialog({
-    title: "Find schedules",
-    description: `Conflict-free mixes of sections for ${plural(items.length, "course")}${pv.saved.length ? ", around the classes you already saved" : ""}. Best first.`,
+    title: "Auto-arrange",
+    description: `${plural(items.length, "course")}, best first`,
     wide: true,
     body: html`<div class="gen-layout"><div class="gen-prefs" id="gen-prefs">${prefsMarkup()}</div><div class="gen-results" id="gen-results" aria-live="polite"></div></div>`,
-    footer: html`<span class="left" id="gen-foot"></span><button class="btn" data-close>Cancel</button><button class="btn primary" data-apply disabled>Use this schedule</button>`,
+    footer: html`<span class="left" id="gen-foot"></span><button class="btn" data-close>Cancel</button><button class="btn primary" data-apply disabled>Use</button>`,
     setup: (root, close) => {
       const resultsEl = root.querySelector("#gen-results");
       const foot = root.querySelector("#gen-foot");
@@ -89,7 +89,7 @@ export function openGenerator() {
         if (out.infeasible?.length) show({ infeasible: out.infeasible });
         else if (!results.length) show("empty");
         else show();
-        foot.textContent = `${results.length ? plural(results.length, "option") : "No options"}${missing.length ? ` · skipped ${missing.map((c) => c.code).join(", ")} (not loaded)` : ""} · ${Math.round(performance.now() - t0)} ms`;
+        foot.textContent = `${results.length ? plural(results.length, "option") : ""}${missing.length ? ` · ${missing.map((c) => c.code).join(", ")} not loaded` : ""}`;
       };
 
       root.querySelector("#gen-prefs").addEventListener("click", (e) => {
@@ -119,7 +119,7 @@ export function openGenerator() {
         const r = results[chosen];
         if (!r) return;
         S.mutatePlan((plan) => r.offerings.reduce((p, o) => addItem(p, o), plan));
-        toast({ title: `Option ${chosen + 1} placed`, message: r.reasons.slice(0, 2).join(" · "), tone: "success", action: { label: "Undo", run: S.undo } });
+        toast({ title: `Option ${chosen + 1} placed`, tone: "success", action: { label: "Undo", run: S.undo } });
         close(true);
       });
       run();

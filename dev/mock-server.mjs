@@ -31,6 +31,7 @@ const opens = new Date(Date.now() + (process.env.MOCK_WINDOW === "open" ? -60000
 opens.setUTCMinutes(0, 0, 0);
 const windowState = () => (Date.now() >= opens.getTime() ? "open" : "not-open");
 const jobs = new Map();
+let uiState = null;
 
 function catalogFor(term) {
   if (!catalogs.has(term)) catalogs.set(term, synthCatalog({ termId: term, seed: Number(term) || 7, courses: 900 }));
@@ -136,6 +137,7 @@ async function api(req, res, url, body) {
   if (p === "/api/session/sign-out") { session = { connected: false, account: null }; publish("session", { connected: false }); return send(res, 200, { ok: true }); }
   if (p === "/api/session/forget") return send(res, 200, { ok: true, profiles: PROFILES.filter((x) => x.profileKey !== body.profileKey) });
   if (p === "/api/portal/open") return send(res, 200, { ok: true });
+  if (p === "/api/storage") { if (req.method === "POST") { uiState = body; return send(res, 200, { ok: true }); } return send(res, 200, { ok: true, state: uiState }); }
   if (!session.connected && !["/api/catalog", "/api/enlistment/auto", "/api/archereye"].includes(p)) return send(res, 200, signedOut);
   if (p === "/api/terms") return send(res, 200, { ok: true, campus: { id: "1", name: "Manila" }, current: TERMS[1], target: { ...TERMS[2], source: "enlistment" }, available: TERMS });
   if (p === "/api/curriculum") return send(res, 200, curriculum());

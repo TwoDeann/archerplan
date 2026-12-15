@@ -1,3 +1,14 @@
+## 1.0.0 — complete redesign, instant auto-enlist, term-safe planning
+
+- **New interface.** Near-native desktop feel: unified toolbar (term, segmented navigation, auto-enlist status with countdown, search), courses source list, week calendar that fits your screen, sections inspector with live preview (hover a section to see it on your week, overlaps in red), ordered backups, Plan A/B, undo/redo, command palette (Ctrl+K), translucent menus. Minimal copy throughout. Light and dark themes, Motion setting (Auto / Full / Reduced), offline fonts.
+- **Term separation.** Everything is keyed to the term you're planning for; the term you're taking now is shown separately and never mixed in. Fixes the 0.19 bug where Course Finder searches could resolve to the current term. New enlistment periods are detected and offered.
+- **Faster, sturdier auto-enlist.** Runs in the native host (survives the window being hidden and app restarts), wakes Archers Hub a minute early, checks every ~350 ms from the opening time, then drives Archers Hub's own Save & Next with backups for full sections. Saved classes are kept; Final Submit is blocked.
+- **Instant catalog.** Courses are fetched in parallel inside the signed-in portal page and cached on disk per account and term, so search is instant on the next launch and refreshes in the background.
+- **Auto-arrange** generator (worker thread) with days-off, time window, open-only and preferred professors.
+- **Enlist** page with a checklist, exactly what will be saved, countdown, activity log and manual save.
+- Watchlist with Discord alerts, Progress with a graduation check and flowchart import, multi-account settings, export/import of plans.
+- Plans are mirrored to disk by the host so they survive a port change or WebView2 cache reset. v0.19 plans are imported once.
+
 ## 0.19.20 — additive Save & Next preservation and live-window recovery
 
 - Instant auto-enlist now refreshes a stale closed enlistment page, waits for delayed Step 2 controls, and lets the live Archers Hub window override an expired manual end date.

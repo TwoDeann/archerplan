@@ -14,7 +14,6 @@ const local = { modality: "all", openOnly: false, fitsOnly: false, panel: "" };
 
 export function mountPlan(root) {
   root.innerHTML = String(html`<div class="plan">
-    <div class="status-strip" id="plan-status" aria-live="polite"></div>
     <div class="plan-body">
       <section class="pane courses-pane" id="courses-pane" aria-label="Courses in this plan">
         <div class="pane-head"><h2>Courses</h2><span class="faint num" id="course-count"></span></div>
@@ -48,7 +47,7 @@ export function mountPlan(root) {
       toast({ title: `Removed ${item?.code || "course"}`, action: { label: "Undo", run: S.undo } });
     },
     "add-code": (e, el) => addByCode(el.dataset.code),
-    "copy-from": (e, el) => { const src = S.otherTermPlans().find((x) => String(x.termId) === el.dataset.term); if (src) { S.copyCoursesFrom(src.plan); toast({ title: `Copied ${plural(src.count, "course")}`, message: "Sections differ between terms, so pick new ones for each course.", tone: "success" }); } },
+    "copy-from": (e, el) => { const src = S.otherTermPlans().find((x) => String(x.termId) === el.dataset.term); if (src) { S.copyCoursesFrom(src.plan); toast({ title: `Copied ${plural(src.count, "course")}`, tone: "success" }); } },
     "select-plan": (e, el) => S.selectPlan(el.dataset.id),
     "add-plan": () => S.addPlan(),
     "plan-menu": (e, el) => planMenu(el),
@@ -66,8 +65,8 @@ export function mountPlan(root) {
     "filter-modality": (e, el) => { local.modality = el.dataset.value; update(S.getState()); },
     "filter-open": () => { local.openOnly = !local.openOnly; update(S.getState()); },
     "filter-fits": () => { local.fitsOnly = !local.fitsOnly; update(S.getState()); },
-    "refresh-course": async (e, el) => { el.disabled = true; el.innerHTML = '<span class="spinner"></span>'; const res = await S.refreshCourse(S.getState().selectedCourseId); if (res) toast({ title: "Slots updated", message: "Live from Archers Hub just now.", tone: "success", timeout: 2500 }); el.disabled = false; el.__html = null; update(S.getState()); },
-    "watch-course": () => { const s = S.getState(); const info = S.courseInfo(s.selectedCourseId) || S.planView().plan.items.find((i) => i.courseCreationId === s.selectedCourseId); if (!info) return; S.addWatch({ id: `course:${info.courseCreationId}`, kind: "course", code: info.code, courseCreationId: String(info.courseCreationId), label: info.code }); toast({ title: `Watching ${info.code}`, message: "You'll get an alert when a section opens up.", tone: "success" }); },
+    "refresh-course": async (e, el) => { el.disabled = true; el.innerHTML = '<span class="spinner"></span>'; const res = await S.refreshCourse(S.getState().selectedCourseId); if (res) toast({ title: "Slots updated", tone: "success", timeout: 2000 }); el.disabled = false; el.__html = null; update(S.getState()); },
+    "watch-course": () => { const s = S.getState(); const info = S.courseInfo(s.selectedCourseId) || S.planView().plan.items.find((i) => i.courseCreationId === s.selectedCourseId); if (!info) return; S.addWatch({ id: `course:${info.courseCreationId}`, kind: "course", code: info.code, courseCreationId: String(info.courseCreationId), label: info.code }); toast({ title: `Watching ${info.code}`, tone: "success", timeout: 2500 }); },
     "course-menu": (e, el) => courseMenu(el),
     "go-enlist": () => S.navigate("enlist"),
     "open-portal": () => import("../bridge.mjs").then(({ api }) => api.openPortal("enlistment")),
@@ -108,9 +107,6 @@ export function mountPlan(root) {
   function update(s) {
     const pv = S.planView(s);
     if (!pv) return;
-    const strip = $("#plan-status", root);
-    strip.className = `status-strip ${stripClass(s)}`;
-    patch(strip, renderStatus(s, pv));
     patch($("#course-count", root), pv.plan.items.length ? String(pv.plan.items.length) : "");
     patch($("#catalog-status", root), renderCatalogStatus(s));
     patch($("#course-list", root), renderCourseList(s, pv));
@@ -138,7 +134,7 @@ export function mountPlan(root) {
 // ---------------------------------------------------------------- actions
 export function addByCode(code, { select = true } = {}) {
   const course = S.findCourseByCode(code);
-  if (!course) { toast({ title: `${code} isn't offered next term`, message: "It's not in the course list for the term you're planning.", tone: "warn" }); return; }
+  if (!course) { toast({ title: `${code} isn't offered this term`, tone: "warn" }); return; }
   addCourseToPlan(course, { select });
 }
 
@@ -158,7 +154,7 @@ function place(oid) {
   const offering = s.catalog.byId.get(oid);
   if (!offering) return;
   const pv = S.planView(s);
-  if (pv.isSaved(offering)) { toast({ title: `${offering.code} is already saved in Archers Hub`, message: "ArcherPlan keeps saved classes as they are. Change it in Archers Hub if you need to.", tone: "info" }); return; }
+  if (pv.isSaved(offering)) { toast({ title: `${offering.code} is already saved`, tone: "info" }); return; }
   const item = pv.plan.items.find((i) => i.courseCreationId === String(offering.courseCreationId));
   if (item && item.sectionCreationId === String(offering.sectionCreationId)) { S.mutatePlan((p) => unplace(p, offering.courseCreationId)); return; }
   S.mutatePlan((p) => (item ? swapSection(p, offering.courseCreationId, offering) : addItem(p, offering)));
@@ -167,7 +163,7 @@ function place(oid) {
   const clash = conflictsWith(offering, [...pv.offerings, ...pv.saved]);
   if (clash.length) {
     const other = s.catalog.byId.get(clash[0].a === offering.id ? clash[0].b : clash[0].a) || pv.saved.find((o) => o.id === clash[0].a || o.id === clash[0].b);
-    toast({ title: `${offering.code} ${offering.section} overlaps ${other ? `${other.code} ${other.section}` : "another class"}`, message: "It's marked in red on the calendar. Pick another section to clear it.", tone: "warn" });
+    toast({ title: `Overlaps ${other ? `${other.code} ${other.section}` : "another class"}`, tone: "warn" });
   }
 }
 
@@ -176,7 +172,7 @@ function backup(oid) {
   const offering = s.catalog.byId.get(oid);
   if (!offering) return;
   const item = S.planView(s).plan.items.find((i) => i.courseCreationId === String(offering.courseCreationId));
-  if (!item?.sectionCreationId) { toast({ title: "Pick your main section first", message: "Backups are the sections ArcherPlan tries if your main one is full.", tone: "info" }); return; }
+  if (!item?.sectionCreationId) { toast({ title: "Choose a main section first", tone: "info" }); return; }
   if (item.sectionCreationId === String(offering.sectionCreationId)) return;
   if (!(item.backups || []).some((b) => b.sectionCreationId === String(offering.sectionCreationId)) && (item.backups || []).length >= 5) { toast({ title: "Five backups is the limit", tone: "info" }); return; }
   S.mutatePlan((p) => toggleBackup(p, item.courseCreationId, offering));
@@ -190,8 +186,8 @@ function planMenu(anchor) {
   const items = [
     { label: "Rename", icon: "pencil", run: () => renamePlanDialog(plan) },
     { label: "Duplicate", icon: "copy", run: () => S.addPlan(plan) },
-    ts.enlistPlanId === plan.id ? { label: "Used for auto-enlist", icon: "star", disabled: true } : { label: "Use this plan for auto-enlist", icon: "star", run: () => { S.setEnlistPlan(plan.id); toast({ title: `${plan.name} will be enlisted`, tone: "success" }); } },
-    ...(others.length ? ["sep", { heading: "Copy courses from" }, ...others.map((o) => ({ label: `${termLabel(o.term) !== "No term selected" && o.term ? termLabel(o.term) : `Term ${o.termId}`}`, meta: plural(o.count, "course"), run: () => { S.copyCoursesFrom(o.plan); toast({ title: `Copied ${plural(o.count, "course")}`, message: "Pick new sections for each one.", tone: "success" }); } }))] : []),
+    ts.enlistPlanId === plan.id ? { label: "Used for auto-enlist", icon: "star", disabled: true } : { label: "Use this plan for auto-enlist", icon: "star", run: () => { S.setEnlistPlan(plan.id); toast({ title: `${plan.name} will be enlisted`, tone: "success", timeout: 2500 }); } },
+    ...(others.length ? ["sep", { heading: "Copy courses from" }, ...others.map((o) => ({ label: `${termLabel(o.term) !== "No term selected" && o.term ? termLabel(o.term) : `Term ${o.termId}`}`, meta: plural(o.count, "course"), run: () => { S.copyCoursesFrom(o.plan); toast({ title: `Copied ${plural(o.count, "course")}`, tone: "success" }); } }))] : []),
     "sep",
     { label: "Delete plan", icon: "trash", danger: true, run: async () => { if (await confirmDialog({ title: `Delete ${plan.name}?`, message: plan.items.length ? `It has ${plural(plan.items.length, "course")}. You can undo right after.` : "It's empty.", confirmLabel: "Delete", danger: true })) S.deletePlan(plan.id); } }
   ];
@@ -228,28 +224,6 @@ function courseMenu(anchor) {
 }
 
 // --------------------------------------------------------------- renderers
-function renderStatus(s, pv) {
-  const job = s.auto.job;
-  const opens = S.opensAt(s);
-  const count = S.enlistItems(s).length;
-  const offset = s.window.serverOffsetMs || 0;
-  if (job?.phase === "done") return html`<div class="status-text">${icon("check")}<strong>Saved to Archers Hub</strong><span>Review your classes there and press Final Submit yourself.</span></div><button class="btn sm primary" data-action="open-portal">${icon("external", "sm")} Open Archers Hub</button>`;
-  if (job?.phase === "failed") return html`<div class="status-text">${icon("alert")}<strong>Auto-enlist stopped</strong><span>${job.message || "Archers Hub didn't accept the save."}</span></div><button class="btn sm" data-action="go-enlist">See what happened</button>`;
-  if (s.auto.armed) {
-    const phaseText = { warming: "Getting Archers Hub ready…", polling: "Waiting for your window to open…", submitting: "Saving your classes now…", retrying: "Retrying with backups…" }[job?.phase] || (opens ? "" : "Waiting for your window to open…");
-    return html`<div class="status-text"><span class="live-dot pulse"></span><strong>Auto-enlist is on</strong><span>${plural(job?.items?.length || count, "class", "classes")} ${phaseText ? html`· ${phaseText}` : opens ? html`· opens in <span class="countdown" data-countdown="${opens}" data-offset="${offset}"></span>` : ""}</span></div><button class="btn sm" data-action="go-enlist">View</button>`;
-  }
-  if (s.window.state === "open") return html`<div class="status-text">${icon("zap")}<strong>Enlistment is open</strong><span>${count ? `Save your ${plural(count, "class", "classes")} to Archers Hub now.` : "Place your classes, then save them to Archers Hub."}</span></div><button class="btn sm primary" data-action="go-enlist">Enlist now</button>`;
-  if (s.window.state === "closed") return html`<div class="status-text">${icon("lock")}<strong>Enlistment is closed</strong><span>You can still plan; ArcherPlan will spot the next window.</span></div>`;
-  if (opens) return html`<div class="status-text">${icon("clock")}<strong>Enlistment opens ${formatManila(opens)}</strong><span>in <span class="countdown" data-countdown="${opens}" data-offset="${offset}"></span></span></div><button class="btn sm primary" data-action="go-enlist">${icon("zap", "sm")} Set up auto-enlist</button>`;
-  return html`<div class="status-text">${icon("clock")}<strong>Enlistment date not announced yet</strong><span>ArcherPlan checks Archers Hub every minute. You can also type the date in yourself.</span></div><button class="btn sm primary" data-action="go-enlist">${icon("zap", "sm")} Set up auto-enlist</button>`;
-}
-
-export function stripClass(s) {
-  const job = s.auto.job;
-  return job?.phase === "done" ? "done" : job?.phase === "failed" ? "failed" : s.auto.armed ? "armed" : "";
-}
-
 function renderCatalogStatus(s) {
   const c = s.catalog;
   if (c.progress?.running) {
@@ -272,12 +246,12 @@ function renderCourseList(s, pv) {
     const count = S.offeringsFor(id, s).length;
     const color = pv.colors.get(id);
     let subtitle;
-    if (saved) subtitle = "Already saved in Archers Hub";
+    if (saved) subtitle = "Saved in Archers Hub";
     else if (offering) subtitle = `${offering.section} · ${profName(offering.professor)}`;
-    else if (item.sectionCreationId && s.catalog.complete) subtitle = `${item.section} isn't offered anymore, pick again`;
-    else if (count) subtitle = `Pick a section · ${count} available`;
+    else if (item.sectionCreationId && s.catalog.complete) subtitle = `${item.section} no longer offered`;
+    else if (count) subtitle = plural(count, "section");
     else if (s.catalog.complete || (s.catalog.loaded && !s.catalog.progress)) subtitle = "Not offered next term";
-    else subtitle = "Loading sections…";
+    else subtitle = "Loading…";
     const conflict = offering && pv.conflictIds.has(offering.id);
     const full = offering && Number(offering.capacity) > 0 && !(offering.slots > 0);
     const backups = item.backups?.length || 0;
@@ -289,7 +263,7 @@ function renderCourseList(s, pv) {
   });
   parts.push(html`<div class="course-list">${rows}</div>`);
   if (savedOnly.length) {
-    parts.push(html`<div class="section-group-label">Already saved in Archers Hub <span class="count">${savedOnly.length}</span></div><div class="course-list">${savedOnly.map((o) => html`<div class="course-row saved" role="option" tabindex="0" aria-selected="${s.selectedCourseId === String(o.courseCreationId)}" data-action="select-course" data-id="${o.courseCreationId}"><span class="swatch"></span><span class="title"><strong>${o.code}</strong><span>${o.section} · kept as is</span></span><span class="state">${icon("lock", "sm")}</span></div>`)}</div>`);
+    parts.push(html`<div class="section-group-label">Saved in Archers Hub</div><div class="course-list">${savedOnly.map((o) => html`<div class="course-row saved" role="option" tabindex="0" aria-selected="${s.selectedCourseId === String(o.courseCreationId)}" data-action="select-course" data-id="${o.courseCreationId}"><span class="swatch"></span><span class="title"><strong>${o.code}</strong><span>${o.section}</span></span><span class="state">${icon("lock", "sm")}</span></div>`)}</div>`);
   }
   return html`${parts}`;
 }
@@ -298,8 +272,8 @@ function renderCoursesEmpty(s) {
   const suggestions = eligibleSuggestions(s);
   const others = S.otherTermPlans();
   return html`<div class="empty" style="padding:20px 16px 8px;align-items:flex-start;text-align:left">
-    <h3>Start with your courses</h3>
-    <p>Type a course code above. ${suggestions.length ? "Or add one you're eligible to take:" : ""}</p>
+    <h3>Add your courses</h3>
+    ${suggestions.length ? html`<p class="faint">From your curriculum</p>` : ""}
     ${suggestions.length ? html`<div class="suggestions" style="padding:0">${suggestions.map((c) => html`<button class="chip" data-action="add-code" data-code="${c.code}">${icon("plus")}${c.code}</button>`)}</div>` : ""}
     ${others.length ? html`<div style="display:flex;flex-direction:column;gap:6px;width:100%">${others.slice(0, 2).map((o) => html`<button class="btn sm" data-action="copy-from" data-term="${o.termId}">${icon("copy", "sm")} Copy ${plural(o.count, "course")} from ${o.term ? termLabel(o.term, { short: true }) : "another term"}</button>`)}</div>` : ""}
   </div>`;
@@ -319,18 +293,18 @@ function renderSummary(s, pv) {
   const days = campusDays(placed).length;
   const conflicts = pv.validation.conflicts.length;
   const max = Number(s.settings.maxUnits) || 0;
-  return html`<span class="${pv.validation.overCap ? "bad" : ""}"><strong>${units}</strong>${max ? html`<span class="faint">/${max}</span>` : ""} units</span><span><strong>${days}</strong> ${days === 1 ? "day" : "days"} on campus</span><span class="${conflicts ? "bad" : ""}"><strong>${conflicts}</strong> ${conflicts === 1 ? "conflict" : "conflicts"}</span>`;
+  return html`<span class="${pv.validation.overCap ? "bad" : ""}"><strong>${units}</strong>${max ? html`<span class="faint">/${max}</span>` : ""} units</span><span><strong>${days}</strong> on campus</span>${conflicts ? html`<span class="bad"><strong>${conflicts}</strong> ${conflicts === 1 ? "conflict" : "conflicts"}</span>` : ""}`;
 }
 
 function renderToolbar(s, pv) {
   const ts = s.termState;
   return html`<button class="btn ghost sm only-narrow courses-toggle" data-action="toggle-courses">${icon("book", "sm")} Courses</button>
-    <div class="plan-tabs" role="tablist" aria-label="Plans">${ts.plans.map((p) => html`<button class="plan-tab" role="tab" aria-selected="${p.id === ts.activePlanId}" data-action="select-plan" data-id="${p.id}" title="${p.id === ts.enlistPlanId ? "This plan is used for auto-enlist" : ""}">${p.id === ts.enlistPlanId ? icon("star", "star") : ""}${p.name}</button>`)}<button class="btn ghost sm icon-only" data-action="add-plan" aria-label="New plan" title="New plan">${icon("plus", "sm")}</button></div>
+    <div class="plan-tabs segmented" role="tablist" aria-label="Plans">${ts.plans.map((p) => html`<button class="plan-tab" role="tab" aria-pressed="${p.id === ts.activePlanId}" aria-selected="${p.id === ts.activePlanId}" data-action="select-plan" data-id="${p.id}" title="${p.id === ts.enlistPlanId ? "This plan is used for auto-enlist" : ""}">${p.id === ts.enlistPlanId ? icon("star", "star") : ""}${p.name}</button>`)}</div><button class="btn ghost sm icon-only" data-action="add-plan" aria-label="New plan" title="New plan">${icon("plus", "sm")}</button>
     <span class="spacer"></span>
     <button class="btn ghost sm icon-only" data-action="undo" aria-label="Undo" title="Undo (Ctrl+Z)" ${s.canUndo ? "" : raw("disabled")}>${icon("undo", "sm")}</button>
     <button class="btn ghost sm icon-only" data-action="redo" aria-label="Redo" title="Redo (Ctrl+Y)" ${s.canRedo ? "" : raw("disabled")}>${icon("redo", "sm")}</button>
     <button class="btn ghost sm icon-only" data-action="plan-menu" aria-label="Plan options" title="Plan options">${icon("more", "sm")}</button>
-    <button class="btn sm" data-action="generate" ${pv.plan.items.length ? "" : raw("disabled")} title="Find conflict-free combinations of sections">${icon("shuffle", "sm")} Find schedules</button>
+    <button class="btn sm" data-action="generate" ${pv.plan.items.length ? "" : raw("disabled")} title="Find conflict-free combinations">${icon("shuffle", "sm")} Auto-arrange</button>
     <button class="btn ghost sm only-narrow sections-toggle" data-action="toggle-sections">${icon("panel", "sm")} Sections</button>`;
 }
 
@@ -352,6 +326,8 @@ function renderCalendar(s, pv, available = 0) {
   const top = (minutes) => ((minutes - range.startMinutes) / 60) * HOUR;
   const times = [];
   for (let m = range.startMinutes; m <= range.endMinutes; m += 60) times.push(html`<span class="cal-time" style="top:${top(m)}px">${m === range.startMinutes ? "" : fmtTime(m, true)}</span>`);
+  const lines = [];
+  for (let m = range.startMinutes + 60; m < range.endMinutes; m += 60) lines.push(html`<i class="hour-line" style="top:${top(m)}px"></i>`);
   const cols = days.map((day) => {
     const blocks = [];
     for (const { o, saved } of placed) for (const m of meetingsOf(o)) if (m.day === day) blocks.push({ id: `${o.id}|${m.start}`, o, m, saved, startMinutes: toMinutes(m.start), endMinutes: toMinutes(m.end) });
@@ -367,13 +343,12 @@ function renderCalendar(s, pv, available = 0) {
         ${h > 68 ? html`<span class="b-meta">${profName(b.o.professor)}</span>` : ""}
       </button>`;
     });
-    return html`<div class="cal-day" data-day="${day}" style="height:${height}px">${markup}<div class="ghost-layer" data-day="${day}"></div></div>`;
+    return html`<div class="cal-day" data-day="${day}" style="height:${height}px">${lines}${markup}<div class="ghost-layer" data-day="${day}"></div></div>`;
   });
   const heads = days.map((day) => {
-    const load = placed.reduce((sum, p) => sum + meetingsOf(p.o).filter((m) => m.day === day).reduce((a, m) => a + toMinutes(m.end) - toMinutes(m.start), 0), 0);
-    return html`<div class="cal-dayhead">${day}${load ? html`<span class="load">${(load / 60).toFixed(load % 60 ? 1 : 0)}h</span>` : ""}</div>`;
+    return html`<div class="cal-dayhead">${day}</div>`;
   });
-  const empty = !placed.length ? html`<div class="cal-empty"><div class="empty"><h3>Your week for ${termLabel(S.targetTerm(s))}</h3><p>${pv.plan.items.length ? "Pick a course on the left, then hover its sections to preview them here. Click one to place it." : "Add a course on the left to start building your schedule."}</p></div></div>` : "";
+  const empty = !placed.length ? html`<div class="cal-empty"><div class="empty"><h3>Your week</h3><p>${pv.plan.items.length ? "Choose a course, then a section." : "Add a course to begin."}</p></div></div>` : "";
   return html`<div class="cal-grid" style="--days:${days.length};--hour:${HOUR}px" data-start="${range.startMinutes}" data-hour="${HOUR}">
     <div class="cal-dayhead corner"></div>${heads}
     <div class="cal-times" style="height:${height}px">${times}</div>${cols}
@@ -408,7 +383,7 @@ function renderGhost(root, oid) {
 function renderSections(s, pv) {
   const cid = s.selectedCourseId;
   const closeBtn = html`<button class="btn ghost sm icon-only only-narrow sections-toggle" data-action="close-panel" aria-label="Close sections">${icon("x", "sm")}</button>`;
-  if (!cid) return html`<div class="pane-head"><h2>Sections</h2>${closeBtn}</div><div class="empty" style="flex:1">${icon("calendar")}<h3>Pick a course</h3><p>Its sections show up here. Hover one to preview it on your week, click to place it.</p></div>`;
+  if (!cid) return html`<div class="pane-head"><h2>Sections</h2>${closeBtn}</div><div class="empty" style="flex:1">${icon("calendar")}<h3>No course selected</h3></div>`;
   const item = pv.plan.items.find((i) => i.courseCreationId === cid);
   const savedOffering = pv.saved.find((o) => String(o.courseCreationId) === cid);
   const info = S.courseInfo(cid, s) || item || savedOffering || { code: "", name: "" };
@@ -430,18 +405,18 @@ function renderSections(s, pv) {
     <div class="subtitle">${[info.name, credits ? `${credits} units` : "", totalCount ? plural(totalCount, "section") : ""].filter(Boolean).join(" · ")}</div>
     <div class="sections-filters">
       <div class="segmented" role="group" aria-label="Class type">${[["all", "All"], ["f2f", "On-site"], ["online", "Online"]].map(([v, l]) => html`<button aria-pressed="${local.modality === v}" data-action="filter-modality" data-value="${v}">${l}</button>`)}</div>
-      <button class="chip ${local.openOnly ? "accent" : ""}" aria-pressed="${local.openOnly}" data-action="filter-open">Open only</button>
-      <button class="chip ${local.fitsOnly ? "accent" : ""}" aria-pressed="${local.fitsOnly}" data-action="filter-fits">Fits my week</button>
+      <button class="chip ${local.openOnly ? "accent" : ""}" aria-pressed="${local.openOnly}" data-action="filter-open" title="Only sections with open slots">Open</button>
+      <button class="chip ${local.fitsOnly ? "accent" : ""}" aria-pressed="${local.fitsOnly}" data-action="filter-fits" title="Only sections that fit your week">Fits</button>
     </div>
   </div>`;
   if (savedOffering) {
-    return html`${head}<div class="pane-body"><div style="padding:12px 14px"><div class="notice">${icon("lock")}<span>You already saved <strong>${savedOffering.code} ${savedOffering.section}</strong> in Archers Hub. ArcherPlan keeps it as is; change it in Archers Hub if you need to.</span></div></div>${sectionRows(rows, item, true)}</div>`;
+    return html`${head}<div class="pane-body"><div style="padding:12px 14px"><div class="notice">${icon("lock")}<span>Saved in Archers Hub as ${savedOffering.section}</span></div></div>${sectionRows(rows, item, true)}</div>`;
   }
   if (!all.length) {
     const loading = !s.catalog.complete && (s.catalog.progress?.running || !s.catalog.loaded);
-    return html`${head}<div class="empty" style="flex:1">${loading ? html`<span class="spinner"></span><h3>Loading sections</h3><p>ArcherPlan is reading this course from Archers Hub.</p>` : html`${icon("info")}<h3>No sections next term</h3><p>${info.code} isn't offered in ${termLabel(S.targetTerm(s))}. Watch it to hear if a section gets added.</p>`}</div>`;
+    return html`${head}<div class="empty" style="flex:1">${loading ? html`<span class="spinner"></span><p>Loading sections</p>` : html`<h3>Not offered</h3><button class="btn sm" data-action="watch-course">${icon("bell", "sm")} Watch</button>`}</div>`;
   }
-  return html`${head}<div class="pane-body">${rows.length ? sectionRows(rows, item, false) : html`<div class="empty">${icon("filter")}<h3>No sections match</h3><p>Loosen the filters above to see more.</p></div>`}${item?.sectionCreationId ? renderBackups(s, item) : ""}</div>`;
+  return html`${head}<div class="pane-body">${rows.length ? sectionRows(rows, item, false) : html`<div class="empty">${icon("filter")}<p>No sections match</p></div>`}${item?.sectionCreationId ? renderBackups(s, item) : ""}</div>`;
 }
 
 function sectionRows(rows, item, readOnly) {
@@ -451,7 +426,7 @@ function sectionRows(rows, item, readOnly) {
     return html`<div class="section-row ${clash && !placed ? "conflict" : ""}" role="option" tabindex="0" aria-current="${placed}" aria-selected="${placed}" data-oid="${o.id}" ${readOnly ? "" : raw(`data-action="place"`)}>
       <div class="top"><span class="sec">${o.section}</span><span class="prof">${profName(o.professor)}</span>${rating?.stats?.again && rating.stats.again !== "—" ? html`<span class="prof-signal" title="ArcherEye: would take again">${icon("star", "sm")}${rating.stats.again}</span>` : ""}</div>
       <div class="actions">${placed ? html`<span class="badge accent">${icon("check", "sm")} In plan</span>` : ""}${!readOnly && item?.sectionCreationId && !placed ? html`<button class="btn sm backup-toggle" aria-pressed="${backup >= 0}" data-action="toggle-backup" data-oid="${o.id}" title="Try this if your main section is full (B)">${backup >= 0 ? `Backup ${backup + 1}` : "Backup"}</button>` : ""}</div>
-      <div class="when"><span>${fmtMeetings(o)}</span>${roomText(o) ? html`<span class="faint">${roomText(o)}</span>` : ""}${o.modality === "Online" ? html`<span class="badge online">Online</span>` : o.modality === "Hybrid" ? html`<span class="badge online">Hybrid</span>` : ""}${clash && !placed ? html`<span class="badge danger">Overlaps</span>` : ""}</div>
+      <div class="when"><span>${fmtMeetings(o)}</span>${roomText(o) ? html`<span class="faint">${roomText(o)}</span>` : ""}${o.modality === "Hybrid" ? html`<span class="badge online">Hybrid</span>` : ""}${clash && !placed ? html`<span class="badge danger">Overlaps</span>` : ""}</div>
       <div class="slots-cell"><span class="slots ${slots.cls}"><span class="bar"><i style="width:${slots.pct}%"></i></span>${slots.text}</span></div>
     </div>`;
   })}</div>`;
@@ -460,14 +435,14 @@ function sectionRows(rows, item, readOnly) {
 function renderBackups(s, item) {
   const backups = item.backups || [];
   return html`<div class="backups">
-    <h3>${icon("layers", "sm")} Backups <span class="faint" style="font-weight:400">tried in order if ${item.section} is full</span></h3>
+    <h3>Backups <span class="faint" style="font-weight:450">if ${item.section} is full</span></h3>
     ${backups.length ? backups.map((b, i) => {
       const o = s.catalog.byId.get(`${item.courseCreationId}-${b.sectionCreationId}`);
       return html`<div class="backup-item"><span class="order">${i + 1}</span><span class="grow">${b.section}${o ? html` <span class="faint">· ${fmtMeetings(o)}</span>` : ""}</span>
         <button class="btn ghost sm icon-only" data-action="backup-up" data-i="${i}" aria-label="Move up" ${i === 0 ? raw("disabled") : ""}>${icon("arrowUp", "sm")}</button>
         <button class="btn ghost sm icon-only" data-action="backup-down" data-i="${i}" aria-label="Move down" ${i === backups.length - 1 ? raw("disabled") : ""}>${icon("arrowDown", "sm")}</button>
         <button class="btn ghost sm icon-only" data-action="backup-remove" data-sid="${b.sectionCreationId}" aria-label="Remove backup">${icon("x", "sm")}</button></div>`;
-    }) : html`<p class="faint" style="font-size:12px">Press <kbd>Backup</kbd> on a section above. If ${item.section} fills up, auto-enlist takes the first backup that still has room.</p>`}
+    }) : html`<p class="faint">None yet</p>`}
   </div>`;
 }
 

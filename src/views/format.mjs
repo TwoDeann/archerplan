@@ -30,10 +30,10 @@ export function roomText(offering) {
 export function slotsState(offering) {
   const capacity = Number(offering.capacity) || 0;
   const slots = Number(offering.slots) || 0;
-  if (!capacity) return { cls: "", text: "Slots unknown", pct: 0 };
+  if (!capacity) return { cls: "", text: "", pct: 0 };
   const pct = Math.max(0, Math.min(100, ((capacity - slots) / capacity) * 100));
   if (slots <= 0) return { cls: "full", text: "Full", pct: 100 };
-  return { cls: slots <= 5 ? "low" : "", text: `${slots} of ${capacity} open`, pct };
+  return { cls: slots <= 5 ? "low" : "", text: `${slots} left`, pct };
 }
 
 export const colorVars = (index) => (index === undefined || index === null ? "" : `--bg:var(--c${index}-bg);--edge:var(--c${index}-edge);--ink:var(--c${index}-ink);`);
