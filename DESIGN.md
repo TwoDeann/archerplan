@@ -129,15 +129,20 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.label}"
     rounded: "{rounded.sm}"
-  toolbar-pill:
+  sidebar-nav-item-selected:
+    backgroundColor: "{colors.fill-strong}"
+    textColor: "{colors.label}"
+    rounded: "{rounded.md}"
+    height: "32px"
+  enlist-card-armed:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.archer-green-text}"
+    rounded: "{rounded.group}"
+  rating-chip:
     backgroundColor: "{colors.fill}"
     textColor: "{colors.label-secondary}"
     rounded: "{rounded.pill}"
-    padding: "0 11px"
-    height: "28px"
-  toolbar-pill-armed:
-    backgroundColor: "{colors.archer-green-tint}"
-    textColor: "{colors.archer-green-text}"
+    height: "18px"
   menu-item-highlighted:
     backgroundColor: "{colors.archer-green}"
     textColor: "{colors.on-green}"
@@ -158,13 +163,14 @@ components:
 
 **Creative North Star: "A Native Calendar for Enlistment Week"**
 
-ArcherPlan should feel like a first-party desktop app, closer to macOS Calendar and Notion Calendar than to a website: quiet window chrome, a unified toolbar, a source-list sidebar, an inspector on the right, grouped settings boxes, translucent menus, and a single green for everything that is "yours". Students open it under deadline pressure, so every screen answers one question at a glance in as few words as possible. The user's brief: premium, almost macOS-native, easy and nice to look at, never overwhelming with text, taglines or long descriptions.
+ArcherPlan should feel like a first-party desktop app, closer to macOS Calendar and Notion Calendar than to a website: one window with its own title bar, a source-list sidebar, an inspector on the right, grouped settings boxes, translucent menus, and a single green for everything that is "yours". Students open it under deadline pressure, so every screen answers one question at a glance in as few words as possible. The user's brief: premium, almost macOS-native, easy and nice to look at, never overwhelming with text, taglines or long descriptions.
 
 The retired 0.19 look (glowing dark-green panels, sparkles, kickers, glyph icons) and web-dashboard habits (stat-card grids, explanatory paragraphs, hero copy) are the anti-references.
 
 **Key Characteristics:**
-- Unified toolbar: term pill left, segmented navigation centred, enlist status pill, search, settings and avatar right. Nothing else sits above the content.
-- Source list (courses) on chrome grey, white calendar, white inspector (sections).
+- The window draws its own title bar: Windows keeps the frame (shadow, snapping, resize) but the caption strip belongs to the app. The sidebar runs to the top edge; the content column's top row is the title bar, holding the current view's title and actions, with Windows caption buttons on the right. Nothing spans the whole window, so there is never a "second bar".
+- Sidebar (term switcher, search, navigation, auto-enlist card, account) on Sidebar grey; it folds to an icon rail at 1400px and below.
+- White courses list, calendar and inspector separated by soft hairlines.
 - Floating layers are translucent material with a soft blur; menu, typeahead and palette highlights use the accent like a native menu.
 - Colour only carries state: red overlap, amber full, blue hybrid; course hues identify courses.
 - Copy is labels and numbers. A sentence appears only when an action can't be understood without it.
@@ -175,15 +181,16 @@ Restrained: green-tinted neutrals with alpha fills and separators (so they sit o
 
 ### Primary
 - **Archer Green** (oklch(0.5 0.12 154)): default buttons, selected nav icon, the term pill dot, menu and palette highlights, progress, armed state. Hover **Archer Green Hover**, press **Archer Green Pressed**.
-- **Green Tint** (oklch(0.5 0.12 154 / 0.12)) with **Green Text** (oklch(0.41 0.11 154)): the armed toolbar pill, the placed section row, accent chips and badges.
+- **Green Tint** (oklch(0.5 0.12 154 / 0.12)) with **Green Text** (oklch(0.41 0.11 154)): the armed enlist card, the placed section row, good ArcherEye ratings, accent chips and badges.
 
 ### Neutral
 - **Window** (oklch(0.995 0.001 160)): calendar and content.
 - **Surface** (oklch(1 0 0)): inspector, group boxes, dialogs, buttons, fields.
-- **Chrome** (oklch(0.965 0.003 160)): toolbar and courses sidebar.
+- **Sidebar** (oklch(0.962 0.003 160); dark oklch(0.178 0.003 160)): the navigation sidebar only.
+- **Chrome** (oklch(0.965 0.003 160)): first-run side panel.
 - **Grouped** (oklch(0.972 0.002 160)): background behind group boxes on Enlist, Courses, Watchlist, Progress and Settings.
 - **Fill** / **Fill Strong** (5.5% / 9.5% ink): hover, segmented tracks, search fields, selected source-list rows.
-- **Separator** / **Separator Soft** (11% / 6.5% ink): toolbar and pane edges / row dividers and hour lines.
+- **Separator** / **Separator Soft** (11% / 6.5% ink): sidebar edge / title bar, pane edges, row dividers and hour lines.
 - **Label**, **Label Secondary**, **Label Tertiary**: text in three steps; tertiary holds 4.5:1 on white.
 
 ### Semantic
@@ -218,7 +225,7 @@ Eight hues (154 green, 250 blue, 300 violet, 345 rose, 85 sand, 200 teal, 275 in
 
 ## Layout
 
-A 52px unified toolbar over the view. Plan is a three-pane split: courses source list (268px; 290 at 1600+, 240 at 1360 and below), calendar (fluid), sections inspector (330px; 370 / 300). Below 1180px the inspector becomes a floating sheet, below 920px the source list too. Nav labels hide below 1240px and the search field collapses to an icon below 1360px. Pages use a centred column (1040px; Settings 720px) on the Grouped background with 18px between group boxes. The calendar fits its hour range to the visible height (36-64px per hour). Spacing steps: 2, 4, 6, 8, 12, 16, 24.
+Sidebar (228px; a 60px icon rail at 1400px and below) beside the content column, whose 48px title bar row belongs to the current view. Plan is a three-pane split under it: courses list (272px; 296 at 1600+, 252 at 1440 and below), calendar (fluid), sections inspector (340px; 380 / 316). Below 1180px the inspector becomes a floating sheet, below 920px the courses list too. Pages use a centred column (1040px; Settings 720px) on the Grouped background with 18px between group boxes. The calendar fits its hour range to the visible height (36-64px per hour). Spacing steps: 2, 4, 6, 8, 12, 16, 24.
 
 ## Elevation & Depth
 
@@ -235,7 +242,7 @@ Flat surfaces separated by tone and hairlines; depth only for controls and float
 
 ## Shapes
 
-Small, consistent radii: 4px badges and kbd, 6px buttons, fields and calendar blocks, 7px search fields and segmented tracks, 8px large buttons and section rows, 10px group boxes and menus, 13px dialogs and sheets, 14px palette, full pills for the term pill, toolbar status and chips. Source-list swatches are 9px circles.
+Small, consistent radii: 4px badges and kbd, 6px buttons, fields and calendar blocks, 7px search fields and segmented tracks, 8px large buttons and section rows, 10px group boxes and menus, 13px dialogs and sheets, 14px palette, full pills for chips and rating chips. Source-list swatches are 9px circles.
 
 ## Components
 
@@ -243,7 +250,15 @@ Small, consistent radii: 4px badges and kbd, 6px buttons, fields and calendar bl
 
 **Segmented controls.** A Fill track with 2px padding; the selected segment is a white raised capsule. Used for main navigation, plan tabs, filters and settings choices.
 
-**Toolbar.** Chrome background with a hairline bottom edge. Term pill (green dot, term, chevron), centred navigation, a status pill that turns green with a pulse and shows the countdown when auto-enlist is armed, a filled search field with Ctrl K, settings icon, avatar.
+**Window chrome.** The title bar row is the view's toolbar on the Window colour with a soft hairline: Plan shows plan tabs, undo/redo, more and Auto-arrange; pages show a 15px title with a muted subtitle and their actions. Empty space drags the window; double-click maximizes. Caption buttons are 46px Segoe Fluent/MDL2 glyphs, Fill on hover, red for close; they dim when the window is inactive.
+
+**Sidebar.** Term switcher (logo, term, AY, chevron) at the top, a filled Search row with Ctrl K, five nav rows (icon + label; selected is Fill Strong with a green icon; Watchlist shows an unread count, Enlist a pulse when armed), then at the bottom an auto-enlist card (status and countdown), catalog progress while loading, and the account row with Settings.
+
+**Course search.** Defaults to the student's remaining curriculum (not taken or failed); failed courses come first with a red Failed badge; one segmented switch widens to All. A Filters button opens Find classes.
+
+**Find classes.** A wide sheet: filters column (curriculum or all, class type, professor, section, only-on days, time window, slots, fits my plan) and live results grouped by course; clicking a section puts it in the plan; "Watch this search" turns the filters into a watch.
+
+**ArcherEye rating chip.** "Would take again" percent and review count in an 18px capsule (green tint when 75%+, red text under 45%); click for a popover with bars for take-again, lenient and DL attainable, workload and a link to ArcherEye.
 
 **Source list.** Course rows with a hue dot, bold code and one secondary line; selection is a neutral Fill Strong capsule under a caption header.
 

@@ -80,7 +80,8 @@ export function parseQuery(text) {
 
 function offeringMatches(offering, q, filters) {
   const meetings = offering.meetings || [];
-  if (q.section && !norm(offering.section).replace(/\s+/g, "").startsWith(q.section)) return false;
+  const section = q.section || norm(filters.section || "").replace(/\s+/g, "");
+  if (section && !norm(offering.section).replace(/\s+/g, "").startsWith(section)) return false;
   const professor = q.professor || norm(filters.professor || "");
   if (professor && !norm(offering.professor).includes(professor)) return false;
   const modality = q.modality || filters.modality || "";
@@ -94,8 +95,17 @@ function offeringMatches(offering, q, filters) {
   const latest = q.latest ?? (filters.latest ? toMinutes(filters.latest) : null);
   if (earliest !== null && meetings.some((m) => toMinutes(m.start) < earliest)) return false;
   if (latest !== null && meetings.some((m) => toMinutes(m.end) > latest)) return false;
-  if ((q.openOnly || filters.openOnly) && !(offering.slots > 0)) return false;
+  const slots = q.openOnly || filters.openOnly ? "open" : filters.slots || "";
+  if (slots === "open" && !(offering.slots > 0)) return false;
+  if (slots === "full" && offering.slots > 0) return false;
+  if (filters.test && !filters.test(offering)) return false;
   return true;
+}
+
+/** True when any offering-level filter is set (query tokens or filters object). */
+function hasOfferingFilters(q, f) {
+  return Boolean(q.section || q.professor || q.modality || q.days.length || q.earliest !== null || q.latest !== null || q.openOnly
+    || f.section || f.professor || f.modality || f.days?.length || f.onlyDays?.length || f.earliest || f.latest || f.openOnly || f.slots || f.test);
 }
 
 function scoreEntry(entry, words) {
@@ -121,19 +131,22 @@ export function search(index, text, { limit = 50, filters = {} } = {}) {
   const group = q.group || filters.group || "";
   const curriculum = filters.curriculum || null;
   const results = [];
+  const filtered = hasOfferingFilters(q, filters);
   let total = 0;
   for (const entry of index.entries) {
     if (group && entry.group !== group) continue;
-    if (curriculum && filters.curriculumMode === "only" && !curriculum.has(entry.course.code.toUpperCase())) continue;
-    if (curriculum && filters.curriculumMode === "exclude" && curriculum.has(entry.course.code.toUpperCase())) continue;
+    const codeKey = entry.code.toUpperCase();
+    if (curriculum && filters.curriculumMode === "only" && !curriculum.has(codeKey)) continue;
+    if (curriculum && filters.curriculumMode === "exclude" && curriculum.has(codeKey)) continue;
     const score = scoreEntry(entry, q.words);
     if (!score) continue;
-    const hasOfferingFilter = q.section || q.professor || q.modality || q.days.length || q.earliest !== null || q.latest !== null || q.openOnly || filters.professor || filters.modality || filters.days?.length || filters.onlyDays?.length || filters.earliest || filters.latest || filters.openOnly;
+    const hasOfferingFilter = filtered;
     const offerings = hasOfferingFilter ? entry.offerings.filter((o) => offeringMatches(o, q, filters)) : entry.offerings;
     if (hasOfferingFilter && !offerings.length) continue;
-    const boost = curriculum && curriculum.has(entry.course.code.toUpperCase()) ? 8 : 0;
+    const boost = curriculum && curriculum.has(codeKey) ? 8 : 0;
     total += 1;
-    results.push({ course: entry.course, offerings, score: score + boost, group: entry.group });
+    const status = curriculum instanceof Map ? curriculum.get(codeKey) || "" : "";
+    results.push({ course: entry.course, offerings, score: score + boost, group: entry.group, status });
   }
   results.sort((a, b) => b.score - a.score || a.course.code.localeCompare(b.course.code));
   return { courses: results.slice(0, limit), total, query: q };

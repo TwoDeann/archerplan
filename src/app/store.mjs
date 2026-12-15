@@ -5,7 +5,10 @@ import { createStore, localStorageAdapter, migrateV019, DEFAULT_SETTINGS } from 
 import { buildIndex } from "../core/search.mjs";
 import { sortTerms, compareTerms, termLabel } from "../core/terms.mjs";
 import { createPlan, resolvePlan, toEnlistItems, validatePlan, createHistory } from "../core/plan.mjs";
-import { snapshot, diffSnapshots, describeChange, discordPayload } from "../core/watch.mjs";
+import { snapshot, diffSnapshots, describeChange, discordPayload, refreshScope, isImportant } from "../core/watch.mjs";
+import { buildRatings } from "../core/ratings.mjs";
+import { remainingCurriculum, resolveFilters } from "./filters.mjs";
+import { postWindow } from "./frame.mjs";
 import { toast } from "../ui/dom.mjs";
 
 const V2 = "archerplan:v2:";
@@ -71,8 +74,9 @@ let state = {
   settleId: "",
   canUndo: false,
   canRedo: false,
-  watchState: { checking: false, checkedAt: "", recent: [] },
-  profCache: 0
+  watchState: { checking: false, checkedAt: "", recent: [], seenAt: "" },
+  ratings: { loading: false, loaded: false, count: 0, reviews: 0, syncedAt: "", error: "", version: 0 },
+  frame: { custom: false, maximized: false, active: true, nativeDrag: true }
 };
 
 const listeners = new Set();
@@ -99,6 +103,8 @@ export function applyAppearance(settings) {
   root.dataset.motion = settings.motion || "system";
   if (settings.theme === "light" || settings.theme === "dark") root.dataset.theme = settings.theme;
   else delete root.dataset.theme;
+  const dark = settings.theme === "dark" || (settings.theme !== "light" && typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
+  postWindow("theme", { dark });
 }
 
 // ------------------------------------------------------------------- terms
@@ -123,7 +129,9 @@ export async function start() {
   const health = await api.health();
   setState({ mode: health.mode || "desktop", version: health.version || "" });
   await hydrateFromHost();
+  loadRatings();
   events = connectEvents({ onStatus: (status) => setState({ connection: status }) });
+  events.on("archereye", () => loadRatings());
   events.on("hello", () => { if (state.phase !== "boot") refreshSession(); });
   events.on("session", () => refreshSession());
   events.on("terms", () => loadTerms());
@@ -135,6 +143,7 @@ export async function start() {
     setCatalog({ progress: null, indexedAt: data.indexedAt || new Date().toISOString(), complete: data.ok === false ? state.catalog.complete : data.complete !== false, stale: false, error: data.ok === false ? data.message || "Indexing stopped early." : "" });
     if (data.ok === false) toast({ title: "Couldn't finish loading classes", message: data.message || "Archers Hub stopped answering. Your saved copy is still usable.", tone: "warn", action: { label: "Try again", run: () => startIndex(state.termId, { force: true }) } });
     else if (data.failed) addLog("warn", `${data.failed} course(s) didn't load; they'll be retried on the next refresh.`);
+    if (data.ok !== false && !data.partial) evaluateWatches();
   });
   events.on("window", (data) => { if (String(data.termId || state.termId) === String(state.termId)) setState({ window: { ...state.window, ...data, loaded: true } }); });
   events.on("auto-enlist", (job) => onAutoJob(job));
@@ -216,7 +225,7 @@ async function enterTerm(termId) {
     if (result.migrated) toast({ title: "Brought over your old plan", message: `Imported ${result.summary} from ArcherPlan 0.19.`, tone: "success" });
   } catch { }
   const termState = storage.getTermState(state.accountId, termId);
-  setState({ termId, termState, catalog: emptyCatalog(termId), saved: emptySaved(), window: emptyWindow(), auto: { armed: false, job: null, loaded: false }, selectedCourseId: termState.plans.find((p) => p.id === termState.activePlanId)?.items[0]?.courseCreationId || "", canUndo: false, canRedo: false, watchState: { checking: false, checkedAt: termState.watchState?.checkedAt || "", recent: termState.watchState?.recent || [] } });
+  setState({ termId, termState, catalog: emptyCatalog(termId), saved: emptySaved(), window: emptyWindow(), auto: { armed: false, job: null, loaded: false }, selectedCourseId: termState.plans.find((p) => p.id === termState.activePlanId)?.items[0]?.courseCreationId || "", canUndo: false, canRedo: false, watchState: { checking: false, checkedAt: termState.watchState?.checkedAt || "", recent: termState.watchState?.recent || [], seenAt: termState.watchState?.seenAt || "" } });
   watchSnapshot = termState.watchState?.snapshot || null;
   await Promise.all([loadCatalog(termId), loadSaved(termId), loadWindow(termId), loadAuto(termId)]);
   loadCurriculum();
@@ -496,6 +505,20 @@ export async function loadCurriculum(force = false) {
   setState({ curriculum: res.ok ? { loading: false, data: res, error: "" } : { loading: false, data: state.curriculum.data, error: res.message || "Couldn't load your curriculum." } });
 }
 
+// ---------------------------------------------------------- search context
+let remainingMemo = { data: undefined, value: new Map() };
+/** Curriculum courses still to take (code -> "not-taken" | "failed"). */
+export function remaining(s = state) {
+  if (remainingMemo.data !== s.curriculum.data) remainingMemo = { data: s.curriculum.data, value: remainingCurriculum(s.curriculum.data) };
+  return remainingMemo.value;
+}
+/** Turns stored filters into search filters for the current plan and curriculum. */
+export function filterResolver(s = state) {
+  const pv = planView(s);
+  const ctx = { curriculum: remaining(s), placed: pv ? [...pv.offerings, ...pv.saved] : [] };
+  return (filters) => resolveFilters(filters, ctx);
+}
+
 // ------------------------------------------------------------------ watches
 let watchSnapshot = null;
 let watchTimer = null;
@@ -507,43 +530,87 @@ export function scheduleWatchChecks() {
   watchTimer = setInterval(() => { if (state.session.connected) checkWatches(); }, minutes * 60000);
 }
 
+function persistWatchState() {
+  const { checkedAt, recent, seenAt } = state.watchState;
+  mutateTerm((ts) => ({ ...ts, watchState: { snapshot: watchSnapshot, checkedAt, recent, seenAt } }), { record: false });
+}
+
 export function addWatch(watch) {
-  mutateTerm((ts) => (ts.watches.some((w) => w.id === watch.id) ? ts : { ...ts, watches: [...ts.watches, watch] }), { record: false });
+  if (state.termState?.watches.some((w) => w.id === watch.id)) return false;
+  const entry = { createdAt: new Date().toISOString(), ...watch };
+  mutateTerm((ts) => ({ ...ts, watches: [...ts.watches, entry] }), { record: false });
+  // Baseline now, so the very next check can already report a change.
+  watchSnapshot = { ...(watchSnapshot || {}), ...snapshot([entry], state.catalog.index, filterResolver()) };
+  persistWatchState();
   scheduleWatchChecks();
+  return true;
+}
+export function updateWatch(id, patch) {
+  mutateTerm((ts) => ({ ...ts, watches: ts.watches.map((w) => (w.id === id ? { ...w, ...patch } : w)) }), { record: false });
 }
 export function removeWatch(id) {
   mutateTerm((ts) => ({ ...ts, watches: ts.watches.filter((w) => w.id !== id) }), { record: false });
+  if (watchSnapshot) { const { [id]: _drop, ...rest } = watchSnapshot; watchSnapshot = rest; }
+  persistWatchState();
   scheduleWatchChecks();
 }
+export function markWatchesSeen() {
+  if (!state.termState) return;
+  setState((s) => ({ watchState: { ...s.watchState, seenAt: new Date().toISOString() } }));
+  persistWatchState();
+}
+export function unseenWatchChanges(s = state) {
+  const seen = s.watchState.seenAt || "";
+  return (s.watchState.recent || []).filter((c) => isImportant(c) && c.at > seen).length;
+}
 
-export async function checkWatches() {
+/** Live re-check: refresh the watched courses in one round trip, then compare. */
+export async function checkWatches({ manual = false } = {}) {
   const watches = state.termState?.watches || [];
-  if (!watches.length || state.watchState.checking) return;
+  if (!watches.length || state.watchState.checking || !state.session.connected) return;
   setState((s) => ({ watchState: { ...s.watchState, checking: true } }));
-  const ids = new Set();
-  for (const w of watches) {
-    const id = w.courseCreationId || findCourseByCode(w.code)?.courseCreationId;
-    if (id) ids.add(String(id));
+  try {
+    const termId = state.termId;
+    const ids = refreshScope(watches, state.catalog.index, filterResolver());
+    if (ids.length) {
+      const res = await api.refreshCourses(termId, ids);
+      if (String(state.termId) !== String(termId)) return;
+      if (res.ok) {
+        const grouped = new Map((res.courseIds || ids).map((id) => [String(id), []]));
+        for (const o of res.offerings || []) grouped.get(String(o.courseCreationId))?.push(o);
+        for (const [id, list] of grouped) replaceCourseOfferings(state.catalog, id, list);
+        reindex();
+        reindex.flush();
+      } else if (manual) toast({ title: "Couldn't check live slots", message: res.message, tone: "warn" });
+    }
+    // Searches can match courses that weren't refreshed; keep the whole catalog reasonably fresh.
+    const stale = !state.catalog.indexedAt || Date.now() - Date.parse(state.catalog.indexedAt) > 6 * 3600000;
+    if (watches.some((w) => w.kind === "search") && stale && !state.catalog.progress?.running) startIndex(termId);
+  } finally {
+    setState((s) => ({ watchState: { ...s.watchState, checking: false } }));
   }
-  const fresh = [];
-  for (const id of ids) {
-    const res = await api.course(state.termId, id, true);
-    if (res.ok) { fresh.push(...(res.offerings || [])); replaceCourseOfferings(state.catalog, id, res.offerings || []); }
-  }
-  reindex();
-  const snap = snapshot(fresh, watches);
+  evaluateWatches();
+}
+
+/** Compare the catalog with the last snapshot and tell the student what changed. */
+export function evaluateWatches() {
+  const watches = state.termState?.watches || [];
+  if (!watches.length || !state.catalog.loaded) return;
+  const snap = snapshot(watches, state.catalog.index, filterResolver());
   const changes = diffSnapshots(watchSnapshot, snap, watches);
   watchSnapshot = snap;
   const checkedAt = new Date().toISOString();
-  const recent = [...changes.map((c) => ({ ...c, at: checkedAt })), ...state.watchState.recent].slice(0, 40);
-  setState({ watchState: { checking: false, checkedAt, recent } });
-  mutateTerm((ts) => ({ ...ts, watchState: { snapshot: snap, checkedAt, recent } }), { record: false });
-  if (changes.length) {
-    const important = changes.filter((c) => c.kind === "slots-opened" || c.kind === "new-section");
-    if (important.length) toast({ title: important.length === 1 ? describeChange(important[0]) : `${important.length} watched classes changed`, message: important.length > 1 ? important.slice(0, 3).map(describeChange).join(" · ") : "", tone: "success", timeout: 9000 });
-    for (const c of changes) addLog("info", describeChange(c));
-    if (state.settings.discordWebhook) api.discordNotify({ webhookUrl: state.settings.discordWebhook, ...discordPayload(changes, { userId: state.settings.discordUserId, termName: targetLabel() }) });
-  }
+  const recent = [...changes.map((c) => ({ ...c, at: checkedAt })), ...state.watchState.recent].slice(0, 60);
+  setState((s) => ({ watchState: { ...s.watchState, checkedAt, recent } }));
+  persistWatchState();
+  const important = changes.filter(isImportant);
+  for (const c of changes) addLog("info", describeChange(c));
+  if (!important.length) return;
+  const title = important.length === 1 ? describeChange(important[0]) : `${important.length} watchlist updates`;
+  const message = important.length > 1 ? important.slice(0, 3).map(describeChange).join(" · ") : important[0].label || "";
+  toast({ title, message, tone: "success", timeout: 9000, action: state.view === "watch" ? undefined : { label: "View", run: () => navigate("watch") } });
+  api.notify(title, message);
+  if (state.settings.discordWebhook) api.discordNotify({ webhookUrl: state.settings.discordWebhook, ...discordPayload(important, { userId: state.settings.discordUserId, termName: targetLabel() }) });
 }
 
 function notifyDiscord(content) {
@@ -554,15 +621,19 @@ function notifyDiscord(content) {
 }
 
 // ------------------------------------------------------------- ArcherEye
-const profCache = new Map();
-export function profInfo(name) {
-  const key = String(name || "").trim().toUpperCase();
-  if (!key || key === "TBA") return null;
-  if (profCache.has(key)) return profCache.get(key);
-  profCache.set(key, null);
-  api.archerEye(name).then((res) => { if (res && res.live) { profCache.set(key, res); setState((s) => ({ profCache: s.profCache + 1 })); } });
-  return null;
+let ratingsIndex = null;
+/** Loads the mirrored ArcherEye reviews once; matching then happens locally. */
+export async function loadRatings({ refresh = false } = {}) {
+  if (state.ratings.loading) return;
+  setState((s) => ({ ratings: { ...s.ratings, loading: true, error: "" } }));
+  const res = await api.archerEye(refresh);
+  if (res.ok) {
+    ratingsIndex = buildRatings(res.rows || [], { syncedAt: res.syncedAt || "" });
+    setState((s) => ({ ratings: { loading: false, loaded: true, count: ratingsIndex.count, reviews: ratingsIndex.reviews, syncedAt: res.syncedAt || "", error: "", version: s.ratings.version + 1 } }));
+  } else setState((s) => ({ ratings: { ...s.ratings, loading: false, loaded: s.ratings.loaded, error: res.message || "Couldn't reach ArcherEye." } }));
 }
+/** ArcherEye stats for an Archers Hub teacher name, or null. */
+export const profInfo = (name) => (ratingsIndex ? ratingsIndex.match(name) : null);
 
 // ----------------------------------------------------------------- session
 export async function signIn() {
@@ -579,8 +650,9 @@ const VIEW_NAMES = ["plan", "enlist", "courses", "watch", "progress", "settings"
 export function navigate(view) {
   if (!VIEW_NAMES.includes(view) || state.view === view) return;
   setState({ view });
-  try { history.replaceState(null, "", `#${view}`); } catch { }
+  try { globalThis.history.replaceState(null, "", `#${view}`); } catch { }
   if (view === "progress") loadCurriculum();
+  if (view === "watch") markWatchesSeen();
 }
 export function initialView() {
   const hash = typeof location !== "undefined" ? location.hash.slice(1) : "";

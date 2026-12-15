@@ -195,6 +195,40 @@ internal sealed class CatalogService
         }
     }
 
+    /// <summary>Re-reads live sections for several courses in one portal task; returns their offerings.</summary>
+    public async Task<JsonElement> RefreshCoursesAsync(string termId, IReadOnlyList<string> courseIds)
+    {
+        if (string.IsNullOrWhiteSpace(termId)) return PortalConnector.Error("Choose a term first.", "term-required");
+        if (courseIds.Count == 0) return JsonSerializer.SerializeToElement(new { ok = true, offerings = Array.Empty<object>(), courseIds });
+        var state = Load(termId);
+        if (string.IsNullOrEmpty(_terms.CampusId)) await _terms.GetTermsAsync();
+        JsonElement[] known;
+        lock (state.Lock) known = state.Courses.Values.ToArray();
+        var refreshed = new HashSet<string>();
+        var result = await _portal.RunTaskAsync("catalog", new { campusId = _terms.CampusId, termId, courseIds, knownCourses = known.Length > 0 ? known : null, concurrency = 6 }, 120000, (type, data) =>
+        {
+            if (type == "batch" && data.TryGetProperty("offerings", out var offerings))
+                lock (state.Lock)
+                    foreach (var group in offerings.EnumerateArray().GroupBy(o => TermService.Str(o, "courseCreationId")))
+                    {
+                        state.OfferingsByCourse[group.Key] = group.Select(o => o.Clone()).ToList();
+                        refreshed.Add(group.Key);
+                    }
+        });
+        if (!(result.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True)) return result;
+        var failed = result.TryGetProperty("failed", out var failedNode) && failedNode.ValueKind == JsonValueKind.Array
+            ? failedNode.EnumerateArray().Select(f => f.ValueKind == JsonValueKind.Object ? TermService.Str(f, "courseCreationId") : f.ToString()).Where(x => x.Length > 0).ToHashSet()
+            : new HashSet<string>();
+        _ = SaveAsync(state);
+        lock (state.Lock)
+        {
+            // A course that answered with zero sections has none now (not "failed").
+            foreach (var id in courseIds) if (!failed.Contains(id) && !refreshed.Contains(id)) state.OfferingsByCourse[id] = new();
+            var offerings = courseIds.Where(id => !failed.Contains(id)).SelectMany(id => state.OfferingsByCourse.TryGetValue(id, out var list) ? list : new List<JsonElement>()).ToArray();
+            return JsonSerializer.SerializeToElement(new { ok = true, courseIds = courseIds.Where(id => !failed.Contains(id)).ToArray(), failed = failed.ToArray(), offerings, fetchedAt = DateTimeOffset.Now.ToString("o") });
+        }
+    }
+
     public void Clear()
     {
         _states.Clear();

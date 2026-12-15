@@ -71,7 +71,9 @@ export const api = {
   autoJob: (term) => request(`/api/enlistment/auto${q({ term })}`),
   arm: (term, items, opensAt, closesAt) => request("/api/enlistment/auto/arm", { method: "POST", body: { term, items, opensAt: opensAt || undefined, closesAt: closesAt || undefined } }),
   disarm: (term) => request("/api/enlistment/auto/disarm", { method: "POST", body: { term } }),
-  archerEye: (professor) => request(`/api/archereye${q({ professor })}`, { timeoutMs: 8000 }),
+  archerEye: (refresh = false) => request(`/api/archereye${q({ refresh: refresh ? 1 : "" })}`, { timeoutMs: 60000 }),
+  refreshCourses: (term, courseIds) => request("/api/catalog/refresh", { method: "POST", body: { term, courseIds }, timeoutMs: 150000 }),
+  notify: (title, message) => request("/api/notify", { method: "POST", body: { title, message }, timeoutMs: 5000 }),
   discordTest: (webhookUrl, content, allowed_mentions) => request("/api/discord/test", { method: "POST", body: { webhookUrl, content, allowed_mentions } }),
   discordNotify: (payload) => request("/api/discord/notify", { method: "POST", body: payload }),
   parseFlowchart: (fileName, contentType, data) => request("/api/flowchart/parse", { method: "POST", body: { fileName, contentType, data }, timeoutMs: 120000 })

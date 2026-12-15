@@ -35,6 +35,10 @@ internal sealed class PortalConnector : IDisposable
     private readonly Control _surface;
     private readonly CoreWebView2Environment _environment;
     private Panel? _host;
+    private Panel? _bar;
+    private Label? _barTitle;
+    private Button? _barButton;
+    private bool _dark = WindowChrome.SystemPrefersDark();
     private WebView2? _view;
     private Form? _signInWindow;
     private Label? _status;
@@ -250,15 +254,38 @@ internal sealed class PortalConnector : IDisposable
 
     // ------------------------------------------------------------- internals
 
+    /// <summary>Matches the portal bar to the app's light or dark appearance.</summary>
+    public void ApplyTheme(bool dark)
+    {
+        _dark = dark;
+        void Apply()
+        {
+            var back = dark ? Color.FromArgb(32, 33, 33) : Color.FromArgb(247, 248, 247);
+            if (_host is not null) _host.BackColor = back;
+            if (_bar is not null) { _bar.BackColor = back; _bar.Invalidate(); }
+            if (_barTitle is not null) _barTitle.ForeColor = dark ? Color.FromArgb(240, 242, 241) : Color.FromArgb(28, 32, 30);
+            if (_status is not null) _status.ForeColor = dark ? Color.FromArgb(160, 166, 163) : Color.FromArgb(104, 110, 107);
+        }
+        if (_host is { IsHandleCreated: true, InvokeRequired: true }) _host.BeginInvoke(Apply); else Apply();
+    }
+
     private async Task CreateIntegratedPortalAsync()
     {
-        _host = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(14, 22, 19), Visible = false };
-        var bar = new Panel { Dock = DockStyle.Top, Height = 52, BackColor = Color.FromArgb(18, 30, 25), Padding = new Padding(16, 8, 12, 8) };
-        var title = new Label { AutoSize = true, Text = "Archers Hub", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11), Location = new Point(18, 15) };
-        _status = new Label { AutoSize = true, Text = "Sign in with your own DLSU account. ArcherPlan never sees your password.", ForeColor = Color.FromArgb(176, 204, 190), Font = new Font("Segoe UI", 9), Location = new Point(124, 17) };
-        var close = new Button { Text = "Back to ArcherPlan", AutoSize = true, Dock = DockStyle.Right, FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = Color.FromArgb(22, 110, 72), Font = new Font("Segoe UI Semibold", 9) };
-        close.FlatAppearance.BorderSize = 0; close.Click += (_, _) => ClosePortal(); bar.Controls.Add(close); bar.Controls.Add(_status); bar.Controls.Add(title);
-        _view = new WebView2 { Dock = DockStyle.Fill, BackColor = Color.White }; _host.Controls.Add(_view); _host.Controls.Add(bar); _surface.Controls.Add(_host);
+        _host = new Panel { Dock = DockStyle.Fill, Visible = false };
+        // Slim bar over the portal: it doubles as the window's title bar (drag, double-click to maximize).
+        _bar = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(14, 8, 10, 8) };
+        _barTitle = new Label { AutoSize = true, Text = "Archers Hub", Font = new Font("Segoe UI Semibold", 10), Location = new Point(16, 12) };
+        _status = new Label { AutoSize = true, Text = "Sign in with your DLSU account. ArcherPlan never sees your password.", Font = new Font("Segoe UI", 9), Location = new Point(112, 14) };
+        _barButton = new Button { Text = "Back to ArcherPlan", AutoSize = true, Dock = DockStyle.Right, FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = Color.FromArgb(34, 120, 78), Font = new Font("Segoe UI Semibold", 9), Padding = new Padding(8, 0, 8, 0) };
+        _barButton.FlatAppearance.BorderSize = 0; _barButton.Click += (_, _) => ClosePortal(); _bar.Controls.Add(_barButton); _bar.Controls.Add(_status); _bar.Controls.Add(_barTitle);
+        foreach (Control control in new Control[] { _bar, _barTitle, _status })
+        {
+            control.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left && e.Clicks == 1 && _host?.FindForm() is { } form) WindowChrome.BeginNonClientDrag(form.Handle, WindowChrome.HTCAPTION); };
+            control.DoubleClick += (_, _) => { if (_host?.FindForm() is { } form) form.WindowState = form.WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; };
+        }
+        _bar.Paint += (_, e) => { using var line = new Pen(_dark ? Color.FromArgb(52, 55, 54) : Color.FromArgb(225, 228, 226)); e.Graphics.DrawLine(line, 0, _bar.Height - 1, _bar.Width, _bar.Height - 1); };
+        ApplyTheme(_dark);
+        _view = new WebView2 { Dock = DockStyle.Fill, BackColor = Color.White }; _host.Controls.Add(_view); _host.Controls.Add(_bar); _surface.Controls.Add(_host);
         if (string.Equals(_profileName, "Default", StringComparison.Ordinal)) await _view.EnsureCoreWebView2Async(_environment);
         else
         {

@@ -25,7 +25,7 @@ export function renderOnboarding(host, s) {
       "add-account": () => S.addAccount()
     });
   }
-  patch(host, html`<div class="onboarding" role="dialog" aria-modal="true" aria-labelledby="ob-title"><div class="ob-main">${main(s)}</div><div class="ob-side" aria-hidden="true">${preview()}</div></div>`);
+  patch(host, html`<div class="onboarding" role="dialog" aria-modal="true" aria-labelledby="ob-title"><div class="ob-drag" data-drag aria-hidden="true"></div><div class="ob-main">${main(s)}</div><div class="ob-side" aria-hidden="true">${preview()}</div></div>`);
 }
 
 function main(s) {

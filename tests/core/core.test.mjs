@@ -8,7 +8,7 @@ import { buildIndex, search, parseQuery, suggest, courseGroup } from "../../src/
 import { runGenerator } from "../../src/core/generator.mjs";
 import { createPlan, addCourse, addItem, swapSection, toggleBackup, moveBackup, toEnlistItems, validatePlan, diffAgainstSaved, createHistory, resolvePlan } from "../../src/core/plan.mjs";
 import { createStore, memoryAdapter, migrateV019 } from "../../src/core/storage.mjs";
-import { snapshot, diffSnapshots, discordPayload } from "../../src/core/watch.mjs";
+import { snapshot, diffSnapshots, discordPayload, isImportant } from "../../src/core/watch.mjs";
 import { synthCatalog } from "./fixtures/synth.mjs";
 
 const off = (id, code, meetings, extra = {}) => ({ id, code, courseCreationId: code, sectionCreationId: id, section: id, credits: 3, meetings: meetings.map(([day, start, end, online = false]) => ({ day, start, end, online })), capacity: 30, slots: 5, ...extra });
@@ -152,13 +152,15 @@ test("storage: account + term scoping, corruption, and v0.19 migration", () => {
   assert.equal(migrateV019(old, oldStore, { accountId: "222", targetTermId: "156" }).migrated, false, "runs once");
 });
 
-test("watch: new sections and opened slots are reported; first look is silent", () => {
-  const watches = [{ id: "w1", kind: "course", code: "A", label: "A" }];
-  const v1 = [off("1", "A", [["Mon", "09:00", "10:00"]], { slots: 0 })];
-  const v2 = [off("1", "A", [["Mon", "09:00", "10:00"]], { slots: 3 }), off("2", "A", [["Tue", "09:00", "10:00"]])];
-  assert.deepEqual(diffSnapshots(undefined, snapshot(v1, watches), watches), []);
-  const changes = diffSnapshots(snapshot(v1, watches), snapshot(v2, watches), watches);
-  assert.deepEqual(changes.map((c) => c.kind).sort(), ["new-section", "slots-opened"]);
+test("watch: new sections, opened slots and added slots are reported; first look is silent", () => {
+  const watches = [{ id: "w1", kind: "course", code: "A", courseCreationId: "A", label: "A" }];
+  const v1 = buildIndex({ offerings: [off("1", "A", [["Mon", "09:00", "10:00"]], { slots: 0 }), off("3", "A", [["Wed", "09:00", "10:00"]], { slots: 2 })] });
+  const v2 = buildIndex({ offerings: [off("1", "A", [["Mon", "09:00", "10:00"]], { slots: 3 }), off("2", "A", [["Tue", "09:00", "10:00"]]), off("3", "A", [["Wed", "09:00", "10:00"]], { slots: 7, capacity: 35 })] });
+  assert.deepEqual(diffSnapshots(undefined, snapshot(watches, v1), watches), []);
+  const changes = diffSnapshots(snapshot(watches, v1), snapshot(watches, v2), watches);
+  assert.deepEqual(changes.map((c) => c.kind).sort(), ["new-section", "slots-added", "slots-opened"]);
+  assert.equal(changes.find((c) => c.kind === "slots-added").delta, 5);
+  assert.ok(changes.every(isImportant));
   const payload = discordPayload(changes, { userId: "123456789" });
   assert.match(payload.content, /<@123456789>/);
   assert.deepEqual(payload.allowed_mentions, { users: ["123456789"] });

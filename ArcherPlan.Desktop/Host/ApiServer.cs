@@ -22,7 +22,7 @@ internal sealed class ApiServer
     private readonly TermService _terms;
     private readonly CatalogService _catalog;
     private readonly EventHub _events;
-    private readonly ArcherEyeStore _archerEye = new();
+    private readonly ArcherEyeService _archerEye;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly CancellationToken _shutdown;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, JsonElement> _curriculum = new();
@@ -32,10 +32,13 @@ internal sealed class ApiServer
     public string Token { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
     public string Origin => $"http://127.0.0.1:{_port}";
     public EventHub Events => _events;
+    /// <summary>Shows a Windows notification (title, message). Set by the window.</summary>
+    public Action<string, string>? Notifier { get; set; }
 
     public ApiServer(HttpListener listener, int port, PortalConnector portal, EnlistmentService enlistment, TermService terms, CatalogService catalog, EventHub events, CancellationToken shutdown)
     {
         _listener = listener; _port = port; _portal = portal; _enlistment = enlistment; _terms = terms; _catalog = catalog; _events = events; _shutdown = shutdown;
+        _archerEye = new ArcherEyeService(events);
     }
 
     public static (HttpListener Listener, int Port)? TryBind()
@@ -77,8 +80,7 @@ internal sealed class ApiServer
                 await _events.AcceptAsync(context, _shutdown);
                 return;
             }
-            var bridgeRoute = path.Equals("/api/bridge/archereye", StringComparison.OrdinalIgnoreCase);
-            if (!bridgeRoute && context.Request.Headers["X-ArcherPlan-Token"] != Token) { await Status(context, 403, "Bad token"); return; }
+            if (context.Request.Headers["X-ArcherPlan-Token"] != Token) { await Status(context, 403, "Bad token"); return; }
             var body = context.Request.HasEntityBody ? await new StreamReader(context.Request.InputStream, Encoding.UTF8).ReadToEndAsync() : "";
             await RouteAsync(context, path.ToLowerInvariant(), body);
         }
@@ -171,6 +173,14 @@ internal sealed class ApiServer
                 if (!_portal.IsConnected && q["fresh"] == "1") { await WriteAsync(context, SignedOut()); return; }
                 await WriteAsync(context, await _catalog.GetCourseAsync(Term(), q["course"] ?? "", q["fresh"] == "1"));
                 return;
+            case "/api/catalog/refresh":
+            {
+                // Live slots for a handful of courses in one round trip (watchlist checks).
+                if (!_portal.IsConnected) { await WriteAsync(context, SignedOut()); return; }
+                var ids = input.ValueKind == JsonValueKind.Object && input.TryGetProperty("courseIds", out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).Distinct().Take(80).ToList() : new List<string>();
+                await WriteAsync(context, await _catalog.RefreshCoursesAsync(Term(), ids));
+                return;
+            }
             case "/api/cache/clear":
                 _catalog.Clear();
                 _curriculum.Clear();
@@ -229,12 +239,12 @@ internal sealed class ApiServer
             }
 
             case "/api/archereye":
-                await WriteAsync(context, _archerEye.Lookup(q["professor"] ?? ""));
+                await WriteAsync(context, await _archerEye.GetAsync(q["refresh"] == "1"));
                 return;
-            case "/api/bridge/archereye":
-                if (input.ValueKind == JsonValueKind.Object && input.TryGetProperty("records", out var records) && records.ValueKind == JsonValueKind.Array) foreach (var record in records.EnumerateArray()) _archerEye.Store(record);
-                else if (input.ValueKind == JsonValueKind.Object) _archerEye.Store(input);
-                await WriteAsync(context, new { ok = true });
+
+            case "/api/notify":
+                Notifier?.Invoke(Arg("title"), Arg("message"));
+                await WriteAsync(context, new { ok = Notifier is not null });
                 return;
 
             case "/api/discord/test":

@@ -77,7 +77,7 @@ Professor pages are addressable using the slug pattern:
 
 Direct HTTP fetches returned the client-rendered shell in this session, while the Chrome tab exposed the hydrated data. The adapter in `server.mjs` therefore keeps the integration read-only and exposes a browser-bridge contract rather than storing Chrome credentials or scraping private session data. The UI uses the last available signal while the bridge is unavailable.
 
-The optional `browser-bridge/` unpacked extension reads the visible ArcherEye profile DOM, sends only parsed public signals to `POST /api/bridge/archereye`, and lets the UI retrieve them through `GET /api/archereye`. It does not read cookies, passwords, local storage, or DLSU session data.
+ArcherEye ratings (1.1+): the host mirrors ArcherEye's public reviews through its read-only `get_unified_reviews` RPC (paged 100 rows, `select=` trimmed to the rating columns, sorted ascending so paging is stable) and the UI matches Archers Hub teacher names locally. The old browser-bridge extension route was removed. No DLSU data is sent to ArcherEye.
 
 ## Enrollment window behavior
 

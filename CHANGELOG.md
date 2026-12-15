@@ -1,3 +1,11 @@
+## 1.1.0 — own title bar, curriculum search, Find classes, smarter watchlist, ArcherEye ratings
+
+- **Window.** The app now draws its own title bar on a real Windows frame: shadow, snapping, Win+arrow keys and resizing all work, and there is no second bar. Navigation moved into a sidebar (icon rail on smaller screens). Minimize goes to the taskbar; closing still keeps auto-enlist running from the tray.
+- **Course search** in the planner shows your remaining curriculum by default (not taken yet or failed, failed first with a badge). Switch to All for everything offered.
+- **Find classes** (filter button or Ctrl+K): class type (online/on-site/hybrid), professor, section, only-on days, time window, open or full, fits my plan. Click a section to put it in your plan.
+- **Watchlist** can watch a course, all courses in a plan, or a whole search. It reports new sections, full classes that open, and added slots, in the app, as a Windows notification when ArcherPlan is in the background, and on Discord. Checks refresh the watched courses in one batch.
+- **ArcherEye ratings are back.** ArcherPlan mirrors ArcherEye's public reviews once a day (about 2,400 reviews, a few seconds) and matches professors locally, so ratings are instant, work offline, and show on every section with a detail popover.
+
 ## 1.0.0 — complete redesign, instant auto-enlist, term-safe planning
 
 - **New interface.** Near-native desktop feel: unified toolbar (term, segmented navigation, auto-enlist status with countdown, search), courses source list, week calendar that fits your screen, sections inspector with live preview (hover a section to see it on your week, overlaps in red), ordered backups, Plan A/B, undo/redo, command palette (Ctrl+K), translucent menus. Minimal copy throughout. Light and dark themes, Motion setting (Auto / Full / Reduced), offline fonts.

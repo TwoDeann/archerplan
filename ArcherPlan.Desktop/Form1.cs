@@ -8,11 +8,17 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace ArcherPlan.Desktop;
 
+/// <summary>
+/// Main window. It keeps a real resizable Windows frame (shadow, snapping,
+/// Win+arrows, maximize animation) but hands the caption area to the web UI,
+/// which draws the title bar itself: drag regions use WebView2's native
+/// app-region support and the caption buttons talk to this form through
+/// postMessage.
+/// </summary>
 public sealed class Form1 : Form
 {
-    private readonly WebView2 _webView = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(16, 22, 19) };
-    private readonly Panel _contentSurface = new() { BackColor = Color.FromArgb(16, 22, 19) };
-    private readonly Panel _titleBar = new() { Height = 38, BackColor = Color.FromArgb(16, 22, 19) };
+    private readonly WebView2 _webView = new() { Dock = DockStyle.Fill };
+    private readonly Panel _contentSurface = new() { Dock = DockStyle.Fill };
     private readonly NotifyIcon _trayIcon;
     private readonly CancellationTokenSource _shutdown = new();
     private PortalConnector? _portal;
@@ -21,15 +27,18 @@ public sealed class Form1 : Form
     private CoreWebView2Environment? _environment;
     private bool _quitRequested;
     private bool _trayHintShown;
+    private bool _nativeDrag;
 
     public Form1()
     {
         Text = Program.WindowTitle;
         MinimumSize = new Size(960, 640);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(16, 22, 19);
-        FormBorderStyle = FormBorderStyle.None;
-        Padding = new Padding(1);
+        FormBorderStyle = FormBorderStyle.Sizable;
+        var background = WindowChrome.SystemPrefersDark() ? Color.FromArgb(32, 33, 33) : Color.FromArgb(247, 248, 247);
+        BackColor = background;
+        _contentSurface.BackColor = background;
+        _webView.DefaultBackgroundColor = background;
         RestoreBounds_();
         var iconPath = Path.Combine(AppContext.BaseDirectory, "assets", "dlsu-logo.ico");
         if (File.Exists(iconPath)) Icon = new Icon(iconPath);
@@ -43,10 +52,9 @@ public sealed class Form1 : Form
         _trayIcon.BalloonTipClicked += (_, _) => RestoreFromTray();
         _contentSurface.Controls.Add(_webView);
         Controls.Add(_contentSurface);
-        BuildTitleBar();
-        Controls.Add(_titleBar);
-        Resize += (_, _) => { LayoutSurface(); if (WindowState == FormWindowState.Minimized) HideToTray(); };
-        LayoutSurface();
+        Resize += (_, _) => PostWindowState();
+        Activated += (_, _) => PostWindowState();
+        Deactivate += (_, _) => PostWindowState();
         FormClosing += HandleFormClosing;
         Load += FormLoaded;
     }
@@ -75,7 +83,10 @@ public sealed class Form1 : Form
             var events = new EventHub();
             var terms = new TermService(_portal, _enlistment);
             var catalog = new CatalogService(_portal, terms, events);
-            _server = new ApiServer(binding.Value.Listener, binding.Value.Port, _portal, _enlistment, terms, catalog, events, _shutdown.Token);
+            _server = new ApiServer(binding.Value.Listener, binding.Value.Port, _portal, _enlistment, terms, catalog, events, _shutdown.Token)
+            {
+                Notifier = (title, message) => BeginInvoke(() => { if (!IsForeground()) Notify(title, message, ToolTipIcon.Info); })
+            };
             _ = Task.Run(_server.RunAsync);
 
             _portal.SessionChanged += session =>
@@ -98,6 +109,10 @@ public sealed class Form1 : Form
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
+            try { core.Settings.IsNonClientRegionSupportEnabled = true; _nativeDrag = true; }
+            catch { _nativeDrag = false; } // older WebView2 runtime: the page falls back to postMessage dragging
+            core.WebMessageReceived += HandleWebMessage;
+            core.NavigationCompleted += (_, _) => PostWindowState();
             core.NewWindowRequested += (_, args) =>
             {
                 args.Handled = true;
@@ -121,6 +136,75 @@ public sealed class Form1 : Form
             MessageBox.Show(this, ex.Message, "ArcherPlan could not start", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
+
+    // ------------------------------------------------- web title bar bridge
+
+    private void HandleWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        if (_server is null || !args.Source.StartsWith(_server.Origin, StringComparison.OrdinalIgnoreCase)) return;
+        JsonElement message;
+        try { message = JsonDocument.Parse(args.WebMessageAsJson).RootElement.Clone(); } catch { return; }
+        if (message.ValueKind != JsonValueKind.Object || TermService.Str(message, "type") != "window") return;
+        switch (TermService.Str(message, "action"))
+        {
+            case "minimize": WindowState = FormWindowState.Minimized; break;
+            case "maximize": WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; break;
+            case "close": Close(); break;
+            case "drag": WindowChrome.BeginNonClientDrag(Handle, WindowChrome.HTCAPTION); break;
+            case "resize":
+                if (WindowState == FormWindowState.Normal)
+                    WindowChrome.BeginNonClientDrag(Handle, TermService.Str(message, "edge") switch { "top-left" => WindowChrome.HTTOPLEFT, "top-right" => WindowChrome.HTTOPRIGHT, _ => WindowChrome.HTTOP });
+                break;
+            case "menu": WindowChrome.ShowSystemMenu(Handle, Cursor.Position); break;
+            case "theme":
+                var dark = message.TryGetProperty("dark", out var d) && d.ValueKind == JsonValueKind.True;
+                WindowChrome.SetDarkFrame(Handle, dark);
+                _portal?.ApplyTheme(dark);
+                break;
+            case "hello": PostWindowState(); break;
+        }
+    }
+
+    private void PostWindowState()
+    {
+        try
+        {
+            _webView.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            {
+                type = "window",
+                maximized = WindowState == FormWindowState.Maximized,
+                active = Form.ActiveForm == this,
+                nativeDrag = _nativeDrag
+            }));
+        }
+        catch { }
+    }
+
+    private bool IsForeground() => Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this;
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        WindowChrome.RefreshFrame(Handle);
+        WindowChrome.SetDarkFrame(Handle, WindowChrome.SystemPrefersDark());
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == Program.ShowExistingMessage) { RestoreFromTray(); return; }
+        if (m.Msg == WindowChrome.WM_NCCALCSIZE && m.WParam != IntPtr.Zero)
+        {
+            // Let Windows size the frame, then give the caption strip back to the client area.
+            var top = WindowChrome.ReadTop(m.LParam);
+            base.WndProc(ref m);
+            WindowChrome.WriteTop(m.LParam, top + (WindowState == FormWindowState.Maximized ? WindowChrome.ResizeBorder(Handle) : 0));
+            m.Result = IntPtr.Zero;
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    // -------------------------------------------------------- notifications
 
     private void NotifyAutoEnlist(object payload)
     {
@@ -180,76 +264,6 @@ public sealed class Form1 : Form
         _portal?.Dispose();
     }
 
-    protected override void WndProc(ref Message m)
-    {
-        if (m.Msg == Program.ShowExistingMessage) { RestoreFromTray(); return; }
-        const int WM_NCHITTEST = 0x84;
-        if (m.Msg == WM_NCHITTEST && WindowState == FormWindowState.Normal)
-        {
-            // Resize from the 6 px border of the borderless window.
-            base.WndProc(ref m);
-            var cursor = PointToClient(new Point(m.LParam.ToInt32() & 0xFFFF, (m.LParam.ToInt32() >> 16) & 0xFFFF));
-            const int grip = 6;
-            bool left = cursor.X <= grip, right = cursor.X >= ClientSize.Width - grip, top = cursor.Y <= grip, bottom = cursor.Y >= ClientSize.Height - grip;
-            if (top && left) m.Result = 13; else if (top && right) m.Result = 14; else if (bottom && left) m.Result = 16; else if (bottom && right) m.Result = 17;
-            else if (left) m.Result = 10; else if (right) m.Result = 11; else if (top) m.Result = 12; else if (bottom) m.Result = 15;
-            return;
-        }
-        base.WndProc(ref m);
-    }
-
-    // -------------------------------------------------------------- chrome
-
-    private void BuildTitleBar()
-    {
-        _titleBar.Paint += (_, e) =>
-        {
-            using var line = new Pen(Color.FromArgb(34, 46, 40));
-            e.Graphics.DrawLine(line, 0, _titleBar.Height - 1, _titleBar.Width, _titleBar.Height - 1);
-        };
-        var logoPath = Path.Combine(AppContext.BaseDirectory, "assets", "dlsu-logo.png");
-        if (File.Exists(logoPath))
-            _titleBar.Controls.Add(new PictureBox { Width = 20, Height = 20, Location = new Point(12, 9), SizeMode = PictureBoxSizeMode.Zoom, Image = Image.FromFile(logoPath), BackColor = Color.Transparent });
-        var title = new Label { AutoSize = true, Text = "ArcherPlan", ForeColor = Color.FromArgb(226, 236, 230), Font = new Font("Segoe UI Semibold", 9.5f), Location = new Point(38, 10), BackColor = Color.Transparent };
-        _titleBar.Controls.Add(title);
-        var close = ChromeButton("\uE8BB", (_, _) => Close(), true);
-        var maximize = ChromeButton("\uE922", (_, _) => WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized);
-        var minimize = ChromeButton("\uE921", (_, _) => WindowState = FormWindowState.Minimized);
-        close.Dock = DockStyle.Right; maximize.Dock = DockStyle.Right; minimize.Dock = DockStyle.Right;
-        _titleBar.Controls.Add(minimize); _titleBar.Controls.Add(maximize); _titleBar.Controls.Add(close);
-        foreach (Control control in new Control[] { _titleBar, title }) control.MouseDown += DragWindow;
-        _titleBar.DoubleClick += (_, _) => WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
-        title.DoubleClick += (_, _) => WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
-    }
-
-    private static Button ChromeButton(string text, EventHandler click, bool danger = false)
-    {
-        var button = new Button { Text = text, Width = 46, Height = 37, FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(200, 214, 206), BackColor = Color.Transparent, TabStop = false, Font = new Font("Segoe MDL2 Assets", 8) };
-        button.FlatAppearance.BorderSize = 0;
-        button.FlatAppearance.MouseOverBackColor = danger ? Color.FromArgb(196, 43, 55) : Color.FromArgb(36, 50, 43);
-        button.FlatAppearance.MouseDownBackColor = danger ? Color.FromArgb(150, 30, 42) : Color.FromArgb(28, 40, 34);
-        button.Click += click;
-        return button;
-    }
-
-    private void LayoutSurface()
-    {
-        var inset = WindowState == FormWindowState.Maximized ? 0 : 3;
-        Padding = new Padding(inset);
-        var width = Math.Max(0, ClientSize.Width - inset * 2);
-        var height = Math.Max(0, ClientSize.Height - _titleBar.Height - inset * 2);
-        _titleBar.SetBounds(inset, inset, width, _titleBar.Height);
-        _contentSurface.SetBounds(inset, _titleBar.Bottom, width, height);
-        _titleBar.BringToFront();
-    }
-
-    private void DragWindow(object? sender, MouseEventArgs e)
-    {
-        if (e.Button != MouseButtons.Left || e.Clicks > 1) return;
-        ReleaseCapture();
-        SendMessage(Handle, 0xA1, 0x2, 0);
-    }
-
     // ------------------------------------------------------ window bounds
 
     private void RestoreBounds_()
@@ -278,7 +292,79 @@ public sealed class Form1 : Form
         }
         catch { }
     }
+}
+
+/// <summary>Win32 helpers for the caption-less frame.</summary>
+internal static class WindowChrome
+{
+    public const int WM_NCCALCSIZE = 0x0083;
+    private const int WM_NCLBUTTONDOWN = 0x00A1;
+    private const int WM_SYSCOMMAND = 0x0112;
+    public const int HTCAPTION = 2, HTTOP = 12, HTTOPLEFT = 13, HTTOPRIGHT = 14;
+    private const int SM_CYSIZEFRAME = 33, SM_CXPADDEDBORDER = 92;
+    private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
 
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
-    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+    [DllImport("user32.dll")] private static extern IntPtr GetSystemMenu(IntPtr hWnd, bool revert);
+    [DllImport("user32.dll")] private static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr hWnd, IntPtr rect);
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
+
+    // NCCALCSIZE_PARAMS starts with rgrc[0]; only its top edge is touched.
+    public static int ReadTop(IntPtr lParam) => Marshal.PtrToStructure<RECT>(lParam).Top;
+    public static void WriteTop(IntPtr lParam, int top)
+    {
+        var rect = Marshal.PtrToStructure<RECT>(lParam);
+        rect.Top = top;
+        Marshal.StructureToPtr(rect, lParam, false);
+    }
+
+    public static int ResizeBorder(IntPtr hWnd)
+    {
+        try
+        {
+            var dpi = GetDpiForWindow(hWnd);
+            return GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+        }
+        catch { return 8; }
+    }
+
+    /// <summary>Makes Windows recompute the frame so the caption-less layout applies from the first paint.</summary>
+    public static void RefreshFrame(IntPtr hWnd) => SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0020 /* NOSIZE|NOMOVE|NOZORDER|FRAMECHANGED */);
+
+    /// <summary>Starts a native move/resize as if the frame itself was pressed.</summary>
+    public static void BeginNonClientDrag(IntPtr hWnd, int hit)
+    {
+        ReleaseCapture();
+        SendMessage(hWnd, WM_NCLBUTTONDOWN, (IntPtr)hit, IntPtr.Zero);
+    }
+
+    public static void ShowSystemMenu(IntPtr hWnd, Point screen)
+    {
+        var menu = GetSystemMenu(hWnd, false);
+        if (menu == IntPtr.Zero) return;
+        var command = TrackPopupMenu(menu, 0x0100 /* TPM_RETURNCMD */, screen.X, screen.Y, 0, hWnd, IntPtr.Zero);
+        if (command != 0) PostMessage(hWnd, WM_SYSCOMMAND, (IntPtr)command, IntPtr.Zero);
+    }
+
+    public static void SetDarkFrame(IntPtr hWnd, bool dark)
+    {
+        try { var value = dark ? 1 : 0; DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref value, sizeof(int)); } catch { }
+    }
+
+    public static bool SystemPrefersDark()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return key?.GetValue("AppsUseLightTheme") is int light && light == 0;
+        }
+        catch { return false; }
+    }
 }

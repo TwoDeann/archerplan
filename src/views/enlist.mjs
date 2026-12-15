@@ -9,9 +9,8 @@ import { fmtMeetings } from "./format.mjs";
 
 const local = { saving: false };
 
-export function mountEnlist(root) {
+export function mountEnlist(root, headEl) {
   root.innerHTML = String(html`<div class="page">
-    <div class="page-head" id="enlist-head"></div>
     <div class="enlist-layout">
       <div class="stack">
         <section class="group" id="enlist-checklist"></section>
@@ -22,7 +21,7 @@ export function mountEnlist(root) {
     </div>
   </div>`);
 
-  const off = delegate(root, "click", {
+  const handlers = {
     arm: async (e, el) => {
       const v = S.planView().validation;
       if (v.conflicts.length && !(await confirmDialog({ title: "Your plan has a time conflict", message: "Archers Hub will reject one of the overlapping classes.", confirmLabel: "Turn on anyway" }))) return;
@@ -39,10 +38,12 @@ export function mountEnlist(root) {
     "open-portal": () => api.openPortal("enlistment"),
     "enlist-plan": (e, el) => S.setEnlistPlan(el.dataset.id),
     "clear-log": () => S.setState({ log: [] })
-  });
+  };
+  const off = delegate(root, "click", handlers);
+  const offHead = delegate(headEl, "click", handlers);
 
   function update(s) {
-    patch($("#enlist-head", root), head(s));
+    patch(headEl, head(s));
     patch($("#enlist-checklist", root), checklist(s));
     patch($("#enlist-diff", root), diff(s));
     patch($("#enlist-arm", root), armCard(s));
@@ -50,13 +51,13 @@ export function mountEnlist(root) {
     log.hidden = !s.log.length;
     patch(log, logCard(s));
   }
-  return { update, unmount: off };
+  return { update, unmount() { off(); offHead(); } };
 }
 
 function head(s) {
   const target = S.targetTerm(s);
   const same = describeRelation(S.currentTerm(s), target) === "same";
-  return html`<div><h1>Enlist</h1><p class="muted">${termLabel(target)}</p></div>${same ? html`<div class="notice warn">${icon("warn")}<span>This is the term you're taking now.</span></div>` : ""}`;
+  return html`<div class="tb-title"><h1>Enlist</h1><span class="tb-sub">${termLabel(target)}</span></div>${same ? html`<span class="chip warn" title="You're taking this term now">${icon("warn", "sm")} Current term</span>` : ""}<span class="spacer"></span><button class="btn ghost sm" data-action="open-portal">${icon("external", "sm")} Archers Hub</button>`;
 }
 
 function readiness(s) {

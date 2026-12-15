@@ -61,6 +61,7 @@ PlanItem   = { courseCreationId: string, sectionCreationId: string, code: string
 | GET | `/api/catalog` | `term=<id>` | `{ ok, term: Term, courses: Course[], offerings: Offering[], indexedAt?: string, complete: boolean, stale: boolean }` (everything cached for that term; instant, from disk cache) |
 | POST | `/api/catalog/index` | `{ term, courseIds?: string[], force?: boolean }` | `{ ok, jobId }`; progress events `catalog-progress` `{ term, jobId, done, total, failed }`, data events `catalog-batch` `{ term, offerings: Offering[], courses?: Course[] }`, finish event `catalog-done` `{ term, jobId, indexedAt, complete, failed }` |
 | GET | `/api/catalog/course` | `term=<id>&course=<courseCreationId>&fresh=1?` | `{ ok, course: Course, offerings: Offering[], fetchedAt }` (one course, live when `fresh=1`) |
+| POST | `/api/catalog/refresh` | `{ term, courseIds: string[] }` (max 80) | `{ ok, courseIds, failed, offerings: Offering[], fetchedAt }` (live slots for several courses in one portal task; used by watch checks) |
 
 ## Enlistment
 
@@ -87,9 +88,10 @@ AutoJob = { termId: string, items: PlanItem[], opensAt?: string, phase: "armed"|
 ## Other (kept from v0.19)
 
 | POST | `/api/discord/notify` | `{ webhookUrl, content, embeds?, allowed_mentions? }` | `{ ok }` |
+| POST | `/api/notify` | `{ title, message }` | `{ ok }` (Windows notification, shown only when the window isn't in front) |
 | POST | `/api/discord/test` | `{ webhookUrl, content, allowed_mentions? }` | `{ ok }` |
 | POST | `/api/flowchart/parse` | `{ fileName, contentType, data /* base64 */ }` | existing FlowchartParser result |
-| GET | `/api/archereye` | `professor=<name>` | existing shape |
+| GET | `/api/archereye` | `refresh=1?` | `{ ok, syncedAt, count, rows: Review[] }`: the host's mirror of ArcherEye's public reviews (disk cache, refreshed in the background after 12 h); the UI aggregates and matches names locally (`src/core/ratings.mjs`) |
 
 ## Events summary
 

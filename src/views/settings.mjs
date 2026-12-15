@@ -4,11 +4,12 @@ import * as S from "../app/store.mjs";
 import { api } from "../bridge.mjs";
 import { termLabel, sortTerms, describeRelation } from "../core/terms.mjs";
 import { initials } from "./format.mjs";
+import { relativeTime } from "../core/time.mjs";
 import { defaultTermState } from "../core/storage.mjs";
 
-export function mountSettings(root) {
+export function mountSettings(root, head) {
+  head.innerHTML = String(html`<div class="tb-title"><h1>Settings</h1></div>`);
   root.innerHTML = String(html`<div class="page narrow">
-    <div class="page-head"><div><h1>Settings</h1></div></div>
     <section class="group" id="set-accounts"></section>
     <section class="group" id="set-term"></section>
     <section class="group" id="set-look"></section>
@@ -44,7 +45,8 @@ export function mountSettings(root) {
       S.mutateTerm(() => ({ ...defaultTermState(), watches: s.termState.watches }));
       toast({ title: "Plans deleted", action: { label: "Undo", run: S.undo } });
     },
-    "open-portal": () => api.openPortal("dashboard")
+    "open-portal": () => api.openPortal("dashboard"),
+    "refresh-ratings": async (e, el) => { el.disabled = true; await S.loadRatings({ refresh: true }); el.disabled = false; const r = S.getState().ratings; toast(r.error ? { title: "Couldn't refresh ratings", message: r.error, tone: "warn" } : { title: "Ratings updated", tone: "success", timeout: 2000 }); }
   });
   root.addEventListener("change", async (e) => {
     const key = e.target.dataset.setting;
@@ -89,13 +91,14 @@ export function mountSettings(root) {
       <label class="row setting"><span class="label">Unit limit</span><input class="input narrow-input num" type="number" min="0" max="40" data-setting="maxUnits" value="${s.settings.maxUnits || ""}" placeholder="None" /></label>
       <label class="row setting"><span class="label">Hide empty Sunday</span><span class="switch"><input type="checkbox" data-setting="hideSunday" ${s.settings.hideSunday ? raw("checked") : ""} /></span></label></div>`);
 
-    patch($("#set-alerts", root), html`<div class="group-head"><h2>Discord alerts</h2><button class="btn ghost sm" data-action="test-discord" ${s.settings.discordWebhook ? "" : raw("disabled")}>Test</button></div><div class="rows">
-      <label class="row setting"><span class="label">Webhook</span><input class="input" data-setting="discordWebhook" value="${s.settings.discordWebhook || ""}" placeholder="https://discord.com/api/webhooks/…" spellcheck="false" /></label>
+    patch($("#set-alerts", root), html`<div class="group-head"><h2>Alerts</h2><button class="btn ghost sm" data-action="test-discord" ${s.settings.discordWebhook ? "" : raw("disabled")}>Test</button></div><div class="rows">
+      <label class="row setting"><span class="label">Discord webhook</span><input class="input" data-setting="discordWebhook" value="${s.settings.discordWebhook || ""}" placeholder="https://discord.com/api/webhooks/…" spellcheck="false" /></label>
       <label class="row setting"><span class="label">Your user ID</span><input class="input" data-setting="discordUserId" value="${s.settings.discordUserId || ""}" placeholder="Optional, for @mentions" inputmode="numeric" /></label>
       <label class="row setting"><span class="label">Watchlist check</span><select class="select narrow-input" data-setting="watchEveryMin">${[2, 5, 10, 15, 30].map((m) => html`<option value="${m}" ${Number(s.settings.watchEveryMin) === m ? raw("selected") : ""}>${m} min</option>`)}</select></label></div>`);
 
     patch($("#set-data", root), html`<div class="group-head"><h2>Data</h2></div><div class="rows">
       <div class="row setting"><span class="label">Plans</span><span class="btn-group"><button class="btn sm" data-action="export">Export</button><button class="btn sm" data-action="import">Import</button><input type="file" id="import-file" accept=".json,application/json" hidden /></span></div>
+      <div class="row setting"><span class="what"><strong>Professor ratings</strong><span>${s.ratings.loaded ? `ArcherEye · ${plural(s.ratings.count, "professor")}${s.ratings.syncedAt ? ` · ${relativeTime(s.ratings.syncedAt)}` : ""}` : s.ratings.error || "ArcherEye"}</span></span><button class="btn sm" data-action="refresh-ratings" ${s.ratings.loading ? raw("disabled") : ""}>${s.ratings.loading ? html`<span class="spinner"></span>` : "Refresh"}</button></div>
       <div class="row setting"><span class="label">Class cache</span><button class="btn sm" data-action="clear-cache">Clear</button></div>
       <div class="row setting"><span class="label">Archers Hub</span><button class="btn sm" data-action="open-portal">Open</button></div>
       <div class="row setting"><span class="label">This term's plans</span><button class="btn sm danger" data-action="clear-term">Delete</button></div></div>

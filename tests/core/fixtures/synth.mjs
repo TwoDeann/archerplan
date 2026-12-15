@@ -7,8 +7,8 @@ export function rng(seed = 7) {
 const PREFIXES = ["CCPROG", "CSMATH", "CCDSTRU", "CSARCH", "LBYCPA", "GEMATMW", "GEUSELF", "GEPCOMM", "GEETHIC", "GESTSOC", "GEARTAP", "LCLSONE", "LCLSTWO", "LCFAITH", "NSTP", "PEDANCE", "PEFITNS", "ENGPHYS", "ECONOMI", "ACCTG", "MKTGMAN", "PSYCHOL", "BIOLOGY", "CHEMIST", "HISTORY", "FILIPIN", "MANAGEM", "FINANCE", "STATIST", "COMPSCI"];
 const WORDS = ["Introduction to", "Advanced", "Principles of", "Foundations of", "Applied", "Topics in", "Seminar on", "Laboratory for"];
 const SUBJECTS = ["Programming", "Discrete Structures", "Mathematics in the Modern World", "Understanding the Self", "Purposive Communication", "Ethics", "Science and Society", "Art Appreciation", "Lasallian Studies", "Physics", "Economics", "Accounting", "Marketing", "Psychology", "Biology", "Chemistry", "Philippine History", "Filipino", "Management", "Finance", "Statistics", "Data Structures", "Computer Architecture"];
-const SURNAMES = ["Santos", "Reyes", "Cruz", "Bautista", "Ocampo", "Garcia", "Mendoza", "Torres", "Aquino", "Ramos", "Villanueva", "Castillo", "Navarro", "Dela Cruz", "Gonzales", "Lim", "Tan", "Uy", "Sy", "Chua"];
-const GIVEN = ["Ana", "Jose", "Maria", "Paolo", "Bea", "Carlo", "Isabel", "Miguel", "Liza", "Ramon"];
+export const SURNAMES = ["Santos", "Reyes", "Cruz", "Bautista", "Ocampo", "Garcia", "Mendoza", "Torres", "Aquino", "Ramos", "Villanueva", "Castillo", "Navarro", "Dela Cruz", "Gonzales", "Lim", "Tan", "Uy", "Sy", "Chua"];
+export const GIVEN = ["Ana", "Jose", "Maria", "Paolo", "Bea", "Carlo", "Isabel", "Miguel", "Liza", "Ramon"];
 const PATTERNS = [["Mon", "Thu"], ["Tue", "Fri"], ["Wed", "Sat"], ["Mon", "Wed"], ["Tue", "Thu"], ["Fri"], ["Sat"], ["Wed"]];
 const SLOTS = ["07:30", "09:15", "11:00", "12:45", "14:30", "16:15", "18:00"];
 const addMinutes = (t, m) => { const [h, mm] = t.split(":").map(Number); const total = h * 60 + mm + m; return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`; };

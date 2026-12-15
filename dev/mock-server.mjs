@@ -7,7 +7,7 @@ import http from "node:http";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { synthCatalog, rng } from "../tests/core/fixtures/synth.mjs";
+import { synthCatalog, rng, SURNAMES, GIVEN } from "../tests/core/fixtures/synth.mjs";
 import { findConflicts } from "../src/core/schedule.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -51,6 +51,22 @@ function curriculum() {
     return { code: course.code, name: course.name, category: "Major", credits: 3, status, eligible: status === "not-taken" || status === "failed" ? r() > 0.3 : false, grade: status === "passed" ? ["4.0", "3.5", "3.0", "2.5"][i % 4] : "", trimester: "", prerequisites: i > 34 ? [picks[i - 6].code] : [], prerequisiteText: "" };
   });
   return { ok: true, courses, summary: { required: 186, earned: 66, currentTermUnits: 18, completedTerms: 4 } };
+}
+
+/** Invented ArcherEye reviews for the sample teachers (same row shape as the real mirror). */
+let reviews = null;
+function fakeReviews() {
+  if (reviews) return reviews;
+  const r = rng(42);
+  const rows = [];
+  let n = 0;
+  for (const last of SURNAMES) for (const given of GIVEN) {
+    if (r() < 0.3) continue;
+    const count = 1 + Math.floor(r() * 16);
+    const base = 0.25 + r() * 0.75;
+    for (let i = 0; i < count; i++) rows.push({ review_id: `r${n++}`, professor_id: `p-${last}-${given}`, prof_first_name: given.toUpperCase(), prof_last_name: last.toUpperCase(), prof_tag: `${given}-${last}`.toLowerCase().replace(/\s+/g, "-"), course_code: "", retakability: r() < base, dl_attainable: r() < base * 0.9, lenient: r() < base * 0.8, workload: ["Low", "Medium", "High"][Math.floor(r() * 3)], created_at: new Date(Date.now() - r() * 3e10).toISOString() });
+  }
+  return (reviews = rows);
 }
 
 /** ?seed=1 pre-fills a sample plan so the planner can be previewed directly. */
@@ -160,7 +176,17 @@ async function api(req, res, url, body) {
   if (p === "/api/enlistment/auto") { const job = jobs.get(term); return send(res, 200, { ok: true, armed: !!job && !["done", "failed", "disarmed"].includes(job.phase), job: job ? jobSnapshot(job) : null }); }
   if (p === "/api/enlistment/auto/arm") { const job = { termId: term, items: body.items || [], opensAt: body.opensAt || opens.toISOString(), phase: "armed", message: "Armed. ArcherPlan will save the moment your window opens.", attempts: 0, startedAt: new Date().toISOString() }; jobs.set(term, job); setTimeout(() => runJob(job), 400); return send(res, 200, { ok: true, job: jobSnapshot(job) }); }
   if (p === "/api/enlistment/auto/disarm") { const job = jobs.get(term); jobs.delete(term); if (job) publish("auto-enlist", { ...job, phase: "disarmed", message: "Auto-enlist is off." }); return send(res, 200, { ok: true }); }
-  if (p === "/api/archereye") return send(res, 200, { live: false, professor: q.get("professor") });
+  if (p === "/api/archereye") return send(res, 200, { ok: true, syncedAt: new Date().toISOString(), count: fakeReviews().length, rows: fakeReviews() });
+  if (p === "/api/notify") return send(res, 200, { ok: false });
+  if (p === "/api/catalog/refresh") {
+    // Live re-check: now and then a department "adds slots" so watch alerts can be previewed.
+    const c = catalogFor(term);
+    const ids = new Set((body.courseIds || []).map(String));
+    const offerings = c.offerings.filter((o) => ids.has(String(o.courseCreationId)));
+    const r = rng(Date.now() % 9973);
+    for (const o of offerings) if (r() < 0.04) { o.capacity += 5; o.slots += 5; }
+    return send(res, 200, { ok: true, courseIds: [...ids], failed: [], offerings, fetchedAt: new Date().toISOString() });
+  }
   if (p === "/api/discord/test" || p === "/api/discord/notify") return send(res, 200, { ok: false, status: "dev", message: "Discord isn't contacted in preview mode." });
   if (p === "/api/flowchart/parse") return send(res, 200, { ok: true, codes: curriculum().courses.filter((c) => c.status === "not-taken").map((c) => c.code) });
   return send(res, 404, { ok: false, status: "not-found", message: "Unknown API route" });

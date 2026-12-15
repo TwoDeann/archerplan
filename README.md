@@ -4,12 +4,14 @@ ArcherPlan is a Windows app for DLSU students: plan next term's classes from you
 
 ## What it does
 
-- **Always knows which term.** The top bar shows the term you're planning for ("Planning Term 2 · AY 2026–27") and the one you're taking now. Each term keeps its own plans, watchlist and auto-enlist, so current classes never leak into next term's plan. When a new enlistment period starts, ArcherPlan suggests the new term.
+- **Always knows which term.** The sidebar shows the term you're planning for; the term you're taking now is flagged and never mixed in. Each term keeps its own plans, watchlist and auto-enlist.
 - **Planner.** Add courses, hover a section to preview it on your week (overlaps light up red), click to place it. Mark ordered backup sections. Several plans per term (Plan A/B/…), undo/redo, classes already saved in Archers Hub shown and kept as they are.
+- **Course search that knows your curriculum.** By default it lists only what you still need (not taken or failed; failed ones are marked). **Find classes** adds filters: online/on-site/hybrid, professor, section, days, time window, open or full, and "fits my plan".
 - **Auto-arrange.** Picks the best conflict-free mixes of sections for your courses: days you want free, start/end times, open sections only, professors you like.
 - **Auto-enlist.** Arm it once. The native host waits (even with the window hidden in the tray), checks Archers Hub every third of a second from the opening time, then runs Archers Hub's own Save & Next with your sections, falling back to your backups if a section is full. Classes you already saved are kept. Final Submit is never sent.
 - **Courses.** Instant search over every course and section of the term (`online`, `open`, `tth`, `after:9`, `before:3pm`, `prof:santos`, `ccprog1 s11`).
-- **Watchlist.** Re-checks full courses every few minutes and alerts you (and your Discord) when a slot opens or a section is added.
+- **Watchlist.** Watch a course, all courses in a plan, or a whole search. ArcherPlan re-checks every few minutes and tells you in the app, in Windows and on Discord when slots are added, a full class opens, or a new section appears.
+- **Professor ratings.** ArcherEye's public reviews are mirrored daily and matched locally, so every section shows a "would take again" rating; click it for leniency, DL attainability and workload.
 - **Progress.** Curriculum standing, what you can take next term, a graduation check, and flowchart import.
 - **Multiple accounts.** Friends can each sign in with their own Archers Hub account on the same PC; everything is kept per account.
 
@@ -19,14 +21,14 @@ ArcherPlan is a Windows app for DLSU students: plan next term's classes from you
 2. Windows 10 1809+ with the Microsoft Edge WebView2 Runtime (already on Windows 11).
 3. Double-click, sign in on the real Archers Hub page, confirm the term, start planning.
 
-Closing the window keeps ArcherPlan in the tray so auto-enlist and watches keep running; quit from the tray icon.
+Closing the window keeps ArcherPlan in the tray so auto-enlist and watches keep running; quit from the tray icon. Minimize works like any app.
 
 ## Development
 
 ```powershell
 npm install
 npm test          # core, UI and engine tests (node:test + jsdom)
-npm start         # preview server with invented sample data: http://127.0.0.1:4173
+npm start         # preview server with invented sample data: http://127.0.0.1:4173 (PORT=4290 npm start while ArcherPlan itself is running)
 ```
 
 Preview options: `http://127.0.0.1:4173/?seed=1` pre-fills a sample plan; `MOCK_SIGNED_IN=1` starts signed in; `MOCK_WINDOW=open` pretends enlistment is open. The preview never contacts Archers Hub.

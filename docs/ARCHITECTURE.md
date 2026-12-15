@@ -1,76 +1,61 @@
-# ArcherPlan architecture
+# ArcherPlan architecture (1.1)
 
 ## Runtime boundary
 
-ArcherPlan is a native WinForms shell around a local web UI. The shell owns the process lifetime, WebView2 profile, loopback HTTP listener, native portal connector, system tray, and Windows icon. The UI owns rendering, interaction state, local persistence, schedule calculations, filtering, watches, calculator state, and notifications.
+ArcherPlan is a WinForms host around a local web UI. The host owns the process, the window frame, the WebView2 profiles, the signed-in Archers Hub page, auto-enlist, disk caches and a loopback API. The UI owns rendering, plans, search, watches and rating matching.
 
 ```text
-┌─────────────────────────────────────────────────────────────┐
-│ ArcherPlan.Desktop (WinForms host)                          │
-│  Form1 · tray · WebView2 · loopback static/API listener     │
-│  PortalConnector · FlowchartParser                          │
-└───────────────┬─────────────────────────────────────────────┘
-                │ WebView2 postMessage / session profile
-┌───────────────▼─────────────────────────────────────────────┐
-│ Static UI                                                     │
-│  index.html · src/app.mjs · src/domain.mjs · src/styles.css  │
-└───────┬──────────────────┬──────────────────┬────────────────┘
-        │                  │                  │
-   localStorage       Archers Hub         ArcherEye / Discord
-   account state      Course Finder       read/notify endpoints
-                      Curriculum
+┌──────────────────────────────────────────────────────────────────┐
+│ ArcherPlan.Desktop (WinForms host)                               │
+│  Form1: caption-less native frame, tray, Windows notifications   │
+│  PortalConnector: signed-in Archers Hub page, in-page tasks      │
+│  EnlistmentService: auto-enlist (Save & Next only)               │
+│  Host/ApiServer: loopback API + SSE, per-launch token            │
+│  Host/CatalogService · TermService · ArcherEyeService · EventHub │
+└───────────────┬──────────────────────────────────────────────────┘
+                │ HTTP + SSE (token) · postMessage (window controls)
+┌───────────────▼──────────────────────────────────────────────────┐
+│ Web UI (index.html, src/)                                        │
+│  main.mjs shell · app/store.mjs state · views/* · core/* (pure)  │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
-## Components
+## Host
 
-### ArcherPlan.Desktop
+- `Form1.cs` keeps a real resizable frame (shadow, snapping, Win+arrows) and gives the caption strip to the page through `WM_NCCALCSIZE`. Dragging uses WebView2's `app-region` support (`IsNonClientRegionSupportEnabled`); caption buttons, top-edge resizing and the theme reach the form through `chrome.webview.postMessage` (`{ type: "window", action }`). Older runtimes fall back to postMessage dragging.
+- `PortalConnector.cs` runs task scripts (`PortalScripts/*.js`) inside the signed-in Archers Hub page, so every request is same-origin with the student's own session.
+- `CatalogService.cs` indexes Course Finder per account and term (parallel, streamed over SSE, cached on disk). `RefreshCoursesAsync` re-reads live slots for a batch of courses in one task.
+- `ArcherEyeService.cs` mirrors ArcherEye's public reviews (read-only RPC, ~25 parallel pages, trimmed columns) to `%LOCALAPPDATA%\ArcherPlan\archereye.json` and refreshes it in the background after 12 hours.
+- `EnlistmentService` arms, warms and polls the enlistment window, then drives the portal's own Save & Next. Final Submit is blocked at the API and in the page.
 
-- `Form1.cs` is the application host. It starts the loopback listener, loads the static UI, owns the tray menu, and routes WebView2 messages.
-- `PortalConnector.cs` is the authenticated Archers Hub adapter. It executes same-origin requests in the signed-in WebView2 page and normalizes Course Finder, Curriculum Progression, and enlistment responses.
-- `FlowchartParser.cs` extracts selectable PDF/image flowchart data into editable prerequisite records.
-- `Program.cs` is the minimal WinForms entry point.
+## Web UI
 
-### src
-
-- `domain.mjs` contains pure schedule primitives: meeting normalization, time conversion, occurrence expansion, and conflict detection.
-- `app.mjs` is the UI coordinator. It renders views, manages account-scoped state, sends native messages, filters live offerings, and drives watches/calculator state.
-- `styles.css` contains the DLSU palette, responsive layout, calendar geometry, cards, and native-control alignment.
-
-### server.mjs
-
-The Node server is a development host that mirrors the desktop loopback API. It serves the same static files, accepts optional browser-bridge posts, exposes health/status routes, and forwards Discord webhook requests. The packaged desktop host does not require Node.js.
-
-### browser-bridge
-
-The optional Chrome bridge reads visible ArcherEye profile pages and posts normalized review records to the local API. It is a supplementary cache path; the UI also has the direct ArcherEye public review aggregation fallback.
+- `core/` is pure and tested in Node: time, terms, schedule, search index, generator (worker), plan ops, storage, watch diffing, ratings (aggregate + name matching).
+- `app/store.mjs` is the single state store; `app/filters.mjs` turns stored search filters (scope, class type, professor, section, days, time, slots, fits) into search filters; `app/frame.mjs` talks to the window.
+- `views/` render with tagged templates and `patch()`; each view also fills the title bar row (`mount(root, head)`).
 
 ## Data flow
 
-1. `Form1` creates a persistent WebView2 profile under `%LOCALAPPDATA%\ArcherPlan\WebView2`.
-2. `PortalConnector` opens Archers Hub and probes the signed-in state.
-3. `app.mjs` requests curriculum data, then requests the incoming-term Course Finder catalog.
-4. The connector caches the course directory and per-course section responses in the page context. Blank searches return the directory without opening every section detail, exact course selections load only the selected course's live sections, and Advanced Search requests matching details only for a bounded query such as `GE`.
-5. Advanced Search debounces and aborts superseded queries; the desktop host serializes Course Finder WebView2 requests and caps matching-detail expansion at 180 course records.
-6. The UI caps rendered section cards and progressively loads more, so a large incoming catalog does not create a 1,280-card DOM burst.
-7. The UI merges curriculum markers into every returned section, renders cards, and expands each section's complete meeting bundle onto the weekly calendar. The planner keeps authoritative Step 3 classes in `registeredClasses` and editable incoming-term additions in `planOccurrences`; registered classes render read-only and are never included in the pending submission list.
-8. ArcherEye hydration tries the local browser-bridge cache, then the public review RPC, preserving and scoring the full professor identity with bounded concurrency and retry backoff.
-9. Watch snapshots compare section keys, slot counts, and saved-search matches. Discord alerts are generated only for observed transitions.
-10. Prepare Save & Next snapshots the pending plan against `pendingBaselineClasses` and displays only `+` additions and `−` removals. Instant auto-enlist is the only automatic trigger; it submits only pending classes with `reconcile:false`, so existing saved portal selections remain untouched. The native connector requires `finalize:false`, and the app never clicks Final Submit.
+1. The host binds 127.0.0.1:4173-4193, injects a per-launch token into `index.html` and serves the UI.
+2. Terms come from the enlistment page; the target term is the one the student plans for and never mixes with the current term.
+3. The catalog loads from disk instantly and re-indexes in the background when stale.
+4. The planner's course search defaults to the remaining curriculum (not taken or failed); Find classes adds offering filters.
+5. Watches (course, list of courses, saved search) are checked on a timer: the watched courses refresh in one batch, the catalog is snapshotted, and new sections, opened slots and added slots are reported in-app, as a Windows notification when the window isn't in front, and on Discord.
+6. ArcherEye rows load once per launch; `core/ratings.mjs` aggregates per professor and matches Archers Hub names (comma or natural order, compound surnames, initials; ambiguous names stay unmatched).
 
 ## State ownership
 
 | State | Owner | Lifetime |
 | --- | --- | --- |
-| WebView2 cookies/session | Native host profile | Per Windows account/profile |
-| Plan, watches, filters, webhook | UI `localStorage` | Per Archers Hub account key |
-| Live Course Finder directory | WebView2 page cache + UI memory | Current app session / incoming term |
-| ArcherEye review cache | UI local cache and optional Node bridge | Local machine |
-| Flowchart interpretation | UI account storage | Per Archers Hub account |
+| WebView2 cookies/session | Host profile per account | Per Windows user |
+| Plans, watches, settings | UI storage, mirrored to `ui-state.json` | Per account and term |
+| Course Finder catalog | Host disk cache | Per account and term |
+| ArcherEye reviews | Host disk cache | Shared, refreshed every 12 h |
+| Auto-enlist jobs | Host `jobs/` | Per account |
 
-## Design rules
+## Rules
 
-- Keep schedule calculations in `domain.mjs` so they remain testable without the DOM.
-- Keep authentication and same-origin DLSU calls in the native connector; the UI never handles passwords.
-- Keep incoming-term data as the single active catalog.
-- Preserve source professor names for display and search; use identity scoring only for matching.
-- Treat generated output as release input, not source: `build/`, `dist/`, `release/`, `bin/`, `obj/`, and verification snapshots are ignored by Git.
+- Never send `IS_FINAL_CONFIRM` 1 or click Final Submit.
+- Keep calculations in `core/` so they stay testable without the DOM.
+- The UI never sees passwords; all DLSU requests run inside the signed-in page.
+- Generated output (`build/`, `release/`, `bin/`, `obj/`) is ignored by Git.

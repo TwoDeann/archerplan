@@ -3,29 +3,31 @@ import { html, raw, icon, patch, delegate, $, $$, openMenu, openDialog, confirmD
 import * as S from "../app/store.mjs";
 import { DAYS, layoutDay, calendarRange, conflictsWith, meetingsOf, totalUnits, campusDays } from "../core/schedule.mjs";
 import { toMinutes, formatManila } from "../core/time.mjs";
-import { suggest } from "../core/search.mjs";
+import { search } from "../core/search.mjs";
+import { activeCount } from "../app/filters.mjs";
+import { openFinder, finderState } from "./finder.mjs";
+import { ratingChip } from "./rating.mjs";
 import { termLabel } from "../core/terms.mjs";
 import { addCourse, addItem, removeItem, swapSection, unplace, toggleBackup, moveBackup } from "../core/plan.mjs";
 import { fmtTime, fmtRange, fmtBlockRange, fmtMeetings, profName, roomText, slotsState, colorVars } from "./format.mjs";
 import { openGenerator } from "./generator.mjs";
 
 const BASE_HOUR = 52;
-const local = { modality: "all", openOnly: false, fitsOnly: false, panel: "" };
+const local = { modality: "all", openOnly: false, fitsOnly: false, panel: "", scope: "curriculum" };
 
-export function mountPlan(root) {
+export function mountPlan(root, head) {
   root.innerHTML = String(html`<div class="plan">
     <div class="plan-body">
       <section class="pane courses-pane" id="courses-pane" aria-label="Courses in this plan">
         <div class="pane-head"><h2>Courses</h2><span class="faint num" id="course-count"></span></div>
         <div class="course-add">
-          <div class="search-input">${icon("plus")}<input class="input" id="course-add-input" placeholder="Add a course" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="course-add-list" /></div>
+          <div class="search-row"><div class="search-input grow">${icon("search")}<input class="input" id="course-add-input" placeholder="Add a course" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="course-add-list" /></div><button class="btn ghost sm icon-only filter-btn" data-action="find" id="find-btn" aria-label="Find classes" title="Find classes by type, professor, days, time…">${icon("sliders", "sm")}</button></div>
           <div id="catalog-status"></div>
         </div>
         <div class="pane-body" id="course-list" role="listbox" aria-label="Planned courses"></div>
         <div class="plan-summary" id="plan-summary"></div>
       </section>
       <section class="pane calendar" aria-label="Weekly calendar">
-        <div class="cal-toolbar" id="cal-toolbar"></div>
         <div class="cal-scroll" id="cal-scroll"></div>
       </section>
       <section class="pane sections-pane" id="sections-pane" aria-label="Sections"></section>
@@ -70,9 +72,11 @@ export function mountPlan(root) {
     "course-menu": (e, el) => courseMenu(el),
     "go-enlist": () => S.navigate("enlist"),
     "open-portal": () => import("../bridge.mjs").then(({ api }) => api.openPortal("enlistment")),
-    "retry-index": () => S.startIndex(S.getState().termId, { force: true })
+    "retry-index": () => S.startIndex(S.getState().termId, { force: true }),
+    "find": () => openFinder({ query: input.value.trim() || finderState().query })
   };
   const offClick = delegate(root, "click", handlers);
+  const offHead = delegate(head, "click", handlers);
 
   // Ghost preview: hovering or focusing a section draws it on the calendar.
   const showGhost = (oid) => { if (oid === hoverId) return; hoverId = oid; renderGhost(root, oid); };
@@ -111,7 +115,9 @@ export function mountPlan(root) {
     patch($("#catalog-status", root), renderCatalogStatus(s));
     patch($("#course-list", root), renderCourseList(s, pv));
     patch($("#plan-summary", root), renderSummary(s, pv));
-    patch($("#cal-toolbar", root), renderToolbar(s, pv));
+    patch(head, renderToolbar(s, pv));
+    const filters = activeCount(finderState().filters);
+    $("#find-btn", root).classList.toggle("on", filters > 0);
     const scroll = $("#cal-scroll", root);
     if (patch(scroll, renderCalendar(s, pv, scroll.clientHeight))) { hoverId = ""; }
     patch(sectionsPane, renderSections(s, pv));
@@ -128,7 +134,7 @@ export function mountPlan(root) {
 
   const resize = new ResizeObserver(() => update(S.getState()));
   resize.observe($("#cal-scroll", root));
-  return { update, unmount() { offClick(); typeahead.destroy(); resize.disconnect(); }, focusAdd: () => input.focus() };
+  return { update, unmount() { offClick(); offHead(); typeahead.destroy(); resize.disconnect(); }, focusAdd: () => input.focus(), openFinder: () => openFinder() };
 }
 
 // ---------------------------------------------------------------- actions
@@ -147,6 +153,17 @@ export function addCourseToPlan(course, { select = true } = {}) {
   if (offerings.length === 1) S.setState({ settleId: offerings[0].id });
   if (select) S.setState({ selectedCourseId: id });
   setTimeout(() => S.setState({ settleId: "" }), 600);
+}
+
+/** Put a specific section in the plan (adds the course when needed). */
+export function placeOffering(offering) {
+  const pv = S.planView();
+  if (!pv || pv.isSaved(offering)) return;
+  const item = pv.plan.items.find((i) => i.courseCreationId === String(offering.courseCreationId));
+  if (item?.sectionCreationId === String(offering.sectionCreationId)) return;
+  S.mutatePlan((p) => (item ? swapSection(p, offering.courseCreationId, offering) : addItem(p, offering)));
+  S.setState({ selectedCourseId: String(offering.courseCreationId), settleId: offering.id });
+  setTimeout(() => { if (S.getState().settleId === offering.id) S.setState({ settleId: "" }); }, 600);
 }
 
 function place(oid) {
@@ -422,9 +439,8 @@ function renderSections(s, pv) {
 function sectionRows(rows, item, readOnly) {
   return html`<div class="section-list" role="listbox" aria-label="Sections">${rows.map(({ o, clash, placed, backup }) => {
     const slots = slotsState(o);
-    const rating = S.profInfo(o.professor);
     return html`<div class="section-row ${clash && !placed ? "conflict" : ""}" role="option" tabindex="0" aria-current="${placed}" aria-selected="${placed}" data-oid="${o.id}" ${readOnly ? "" : raw(`data-action="place"`)}>
-      <div class="top"><span class="sec">${o.section}</span><span class="prof">${profName(o.professor)}</span>${rating?.stats?.again && rating.stats.again !== "—" ? html`<span class="prof-signal" title="ArcherEye: would take again">${icon("star", "sm")}${rating.stats.again}</span>` : ""}</div>
+      <div class="top"><span class="sec">${o.section}</span><span class="prof">${profName(o.professor)}</span>${ratingChip(o.professor, o.code)}</div>
       <div class="actions">${placed ? html`<span class="badge accent">${icon("check", "sm")} In plan</span>` : ""}${!readOnly && item?.sectionCreationId && !placed ? html`<button class="btn sm backup-toggle" aria-pressed="${backup >= 0}" data-action="toggle-backup" data-oid="${o.id}" title="Try this if your main section is full (B)">${backup >= 0 ? `Backup ${backup + 1}` : "Backup"}</button>` : ""}</div>
       <div class="when"><span>${fmtMeetings(o)}</span>${roomText(o) ? html`<span class="faint">${roomText(o)}</span>` : ""}${o.modality === "Hybrid" ? html`<span class="badge online">Hybrid</span>` : ""}${clash && !placed ? html`<span class="badge danger">Overlaps</span>` : ""}</div>
       <div class="slots-cell"><span class="slots ${slots.cls}"><span class="bar"><i style="width:${slots.pct}%"></i></span>${slots.text}</span></div>
@@ -447,51 +463,75 @@ function renderBackups(s, item) {
 }
 
 // --------------------------------------------------------------- typeahead
+// Defaults to the student's remaining curriculum (not taken yet or failed);
+// one click widens it to every course offered.
 function createTypeahead(input) {
   let pop = null;
   let results = [];
   let active = 0;
-  const close = () => { pop?.remove(); pop = null; input.setAttribute("aria-expanded", "false"); };
+  const close = () => { pop?.remove(); pop = null; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
   const choose = (i) => {
     const r = results[i];
     if (!r) return;
-    addCourseToPlan({ code: r.code, name: r.name, courseCreationId: r.courseCreationId });
+    addCourseToPlan(r.course);
     input.value = "";
-    close();
+    render();
   };
   const render = () => {
     const s = S.getState();
     const text = input.value.trim();
-    if (!text) { close(); return; }
-    results = suggest(s.catalog.index, text, 8);
+    const curriculum = S.remaining(s);
+    const scope = curriculum.size ? local.scope : "all";
+    const filters = scope === "curriculum" ? { curriculum, curriculumMode: "only" } : { curriculum };
+    const res = search(s.catalog.index, text, { limit: text ? 10 : 40, filters });
+    results = res.courses;
+    if (!text) results = [...results].sort((a, b) => (a.status === "failed" ? 0 : 1) - (b.status === "failed" ? 0 : 1) || a.course.code.localeCompare(b.course.code)).slice(0, 12);
     if (!pop) {
       pop = document.createElement("div");
-      pop.className = "popover";
+      pop.className = "popover typeahead";
       pop.id = "course-add-list";
-      pop.setAttribute("role", "listbox");
       document.body.append(pop);
-      pop.addEventListener("mousedown", (e) => { e.preventDefault(); const row = e.target.closest("[data-i]"); if (row) choose(Number(row.dataset.i)); });
+      pop.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        const scopeBtn = e.target.closest("[data-scope]");
+        if (scopeBtn) { local.scope = scopeBtn.dataset.scope; active = 0; render(); return; }
+        if (e.target.closest("[data-find]")) { const q = input.value.trim(); close(); openFinder({ query: q || finderState().query }); return; }
+        const row = e.target.closest("[data-i]");
+        if (row) choose(Number(row.dataset.i));
+      });
     }
     const planned = new Set((S.activePlan(s)?.items || []).map((i) => i.courseCreationId));
     active = Math.min(active, Math.max(0, results.length - 1));
-    pop.innerHTML = results.length ? results.map((r, i) => String(html`<div class="menu-item" role="option" data-i="${i}" aria-selected="${i === active}" id="ta-${i}"><strong style="min-width:84px">${r.code}</strong><span class="faint" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${r.name}</span><span class="meta">${planned.has(String(r.courseCreationId)) ? "In plan" : plural(r.sections, "section")}</span></div>`)).join("")
-      : String(html`<div class="menu-label">${s.catalog.byId.size ? `No course matches "${text}"` : s.catalog.progress?.running ? "Still loading the course list…" : "The course list isn't loaded yet."}</div>`);
+    const loading = !s.catalog.byId.size;
+    const headRow = curriculum.size ? html`<div class="ta-head"><div class="segmented" role="group" aria-label="Search in"><button type="button" data-scope="curriculum" aria-pressed="${scope === "curriculum"}">My curriculum</button><button type="button" data-scope="all" aria-pressed="${scope === "all"}">All</button></div><button type="button" class="ta-find" data-find>${icon("sliders", "sm")} Filters</button></div>` : html`<div class="ta-head"><span class="menu-label">Courses</span><button type="button" class="ta-find" data-find>${icon("sliders", "sm")} Filters</button></div>`;
+    const rows = results.map((r, i) => {
+      const inPlan = planned.has(String(r.course.courseCreationId));
+      return html`<div class="menu-item ta-row" role="option" data-i="${i}" aria-selected="${i === active}" id="ta-${i}"><strong class="ta-code">${r.course.code}</strong><span class="ta-name">${r.course.name}</span>${r.status === "failed" ? html`<span class="badge danger" title="You failed this before">Failed</span>` : ""}<span class="meta">${inPlan ? "In plan" : plural(r.offerings.length, "section")}</span></div>`;
+    });
+    const empty = loading ? (s.catalog.progress?.running ? "Still loading the course list…" : "The course list isn't loaded yet.")
+      : text ? (scope === "curriculum" ? `Nothing in your curriculum matches "${text}"` : `No course matches "${text}"`)
+      : "Everything left in your curriculum is planned";
+    pop.innerHTML = String(html`${headRow}<div role="listbox" aria-label="Courses">${rows.length ? rows : html`<div class="ta-empty">${empty}${text && scope === "curriculum" && !loading ? html` <button type="button" class="link" data-scope="all">Search all</button>` : ""}</div>`}</div>`);
     const rect = input.getBoundingClientRect();
     pop.style.left = `${rect.left}px`;
     pop.style.top = `${rect.bottom + 6}px`;
-    pop.style.width = `${Math.max(rect.width, 340)}px`;
+    pop.style.width = `${Math.max(rect.width + 40, 380)}px`;
     input.setAttribute("aria-expanded", "true");
-    input.setAttribute("aria-activedescendant", results.length ? `ta-${active}` : "");
+    if (results.length) input.setAttribute("aria-activedescendant", `ta-${active}`); else input.removeAttribute("aria-activedescendant");
+    pop.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   };
   const onInput = () => { active = 0; render(); };
+  const onFocus = () => { active = 0; render(); };
   const onKey = (e) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); active = Math.min(results.length - 1, active + 1); render(); }
+    if (e.key === "ArrowDown") { e.preventDefault(); if (!pop) render(); else { active = Math.min(results.length - 1, active + 1); render(); } }
     else if (e.key === "ArrowUp") { e.preventDefault(); active = Math.max(0, active - 1); render(); }
-    else if (e.key === "Enter") { e.preventDefault(); if (pop && results.length) choose(active); else if (input.value.trim()) render(); }
-    else if (e.key === "Escape") { close(); }
+    else if (e.key === "Enter") { e.preventDefault(); if (pop && results.length) choose(active); else render(); }
+    else if (e.key === "Escape") { if (pop) { e.stopPropagation(); close(); } else input.blur(); }
   };
+  const onBlur = () => setTimeout(() => { if (document.activeElement !== input) close(); }, 120);
   input.addEventListener("input", onInput);
+  input.addEventListener("focus", onFocus);
   input.addEventListener("keydown", onKey);
-  input.addEventListener("blur", () => setTimeout(close, 100));
-  return { destroy() { close(); input.removeEventListener("input", onInput); input.removeEventListener("keydown", onKey); } };
+  input.addEventListener("blur", onBlur);
+  return { destroy() { close(); input.removeEventListener("input", onInput); input.removeEventListener("focus", onFocus); input.removeEventListener("keydown", onKey); input.removeEventListener("blur", onBlur); } };
 }

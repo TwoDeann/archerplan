@@ -8,23 +8,24 @@ import { addByCode } from "./plan.mjs";
 const local = { tab: "next", query: "", flowchart: null };
 const STATUS = { passed: ["Passed", "accent"], registered: ["Taking now", ""], failed: ["Failed", "danger"], "not-taken": ["Not taken", ""] };
 
-export function mountProgress(root) {
+export function mountProgress(root, head) {
   root.innerHTML = String(html`<div class="page">
-    <div class="page-head" id="progress-head"></div>
     <div id="progress-bar"></div>
     <section class="group" id="grad-card" hidden></section>
     <div class="filters-bar" id="progress-filters"></div>
     <div id="progress-table"></div>
     <section class="group" id="flowchart-card"></section>
   </div>`);
-  const off = delegate(root, "click", {
+  const handlers = {
     tab: (e, el) => { local.tab = el.dataset.value; update(S.getState()); },
     add: (e, el) => addByCode(el.dataset.code, { select: true }),
     years: (e, el) => S.updateSettings({ degreeYears: Number(el.dataset.value) }),
     reload: () => S.loadCurriculum(true),
     "pick-file": () => $("#flowchart-file", root).click(),
     "add-all": () => { for (const code of local.flowchart?.offered || []) addByCode(code, { select: false }); toast({ title: "Added to your plan", tone: "success" }); }
-  });
+  };
+  const off = delegate(root, "click", handlers);
+  const offHead = delegate(head, "click", handlers);
   root.addEventListener("change", async (e) => {
     if (e.target.id !== "flowchart-file" || !e.target.files?.[0]) return;
     const file = e.target.files[0];
@@ -38,7 +39,7 @@ export function mountProgress(root) {
   function update(s) {
     const cur = s.curriculum;
     const data = cur.data;
-    patch($("#progress-head", root), html`<div><h1>Progress</h1></div><button class="btn ghost sm icon-only" data-action="reload" aria-label="Refresh" title="Refresh">${cur.loading ? html`<span class="spinner"></span>` : icon("refresh", "sm")}</button>`);
+    patch(head, html`<div class="tb-title"><h1>Progress</h1></div><span class="spacer"></span><button class="btn ghost sm icon-only" data-action="reload" aria-label="Refresh" title="Refresh">${cur.loading ? html`<span class="spinner"></span>` : icon("refresh", "sm")}</button>`);
     if (!data) {
       patch($("#progress-bar", root), cur.loading ? html`<section class="group progress-card"><span class="skeleton" style="height:22px;width:30%"></span><span class="skeleton" style="height:6px"></span></section>` : html`<div class="empty"><h3>${cur.error ? "Couldn't load your curriculum" : "Curriculum not loaded"}</h3>${cur.error ? html`<p>${cur.error}</p>` : ""}<button class="btn" data-action="reload">Try again</button></div>`);
       patch($("#progress-filters", root), "");
@@ -66,7 +67,7 @@ export function mountProgress(root) {
     patch($("#flowchart-card", root), html`<div class="group-head"><h2>Flowchart</h2><input type="file" id="flowchart-file" accept=".pdf,.png,.jpg,.jpeg,.xlsx,.csv,.txt" hidden /><button class="btn sm" data-action="pick-file">Import…</button></div>
       ${f ? html`<div class="group-body">${f.loading ? html`<p class="muted"><span class="spinner"></span> Reading ${f.name}</p>` : f.ok ? html`<p class="muted">${f.offered.length} of ${plural(f.codes.length, "course")} offered this term</p>${f.offered.length ? html`<div class="suggestions">${f.offered.slice(0, 30).map((c) => html`<button class="chip" data-action="add" data-code="${c}">${icon("plus")}${c}</button>`)}</div>` : ""}` : html`<div class="notice warn">${icon("warn")}<span>${f.message || "Couldn't read that file."}</span></div>`}</div>` : ""}`);
   }
-  return { update, unmount: off };
+  return { update, unmount() { off(); offHead(); } };
 }
 
 /** Will the remaining units and prerequisite chain fit in the remaining terms? */
