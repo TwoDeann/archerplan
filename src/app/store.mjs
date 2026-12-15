@@ -9,7 +9,7 @@ import { snapshot, diffSnapshots, describeChange, discordPayload, refreshScope, 
 import { buildRatings } from "../core/ratings.mjs";
 import { remainingCurriculum, resolveFilters } from "./filters.mjs";
 import { postWindow } from "./frame.mjs";
-import { toast } from "../ui/dom.mjs";
+import { toast, confirmDialog } from "../ui/dom.mjs";
 
 const V2 = "archerplan:v2:";
 const localKv = localStorageAdapter();
@@ -76,6 +76,7 @@ let state = {
   canRedo: false,
   watchState: { checking: false, checkedAt: "", recent: [], seenAt: "" },
   ratings: { loading: false, loaded: false, count: 0, reviews: 0, syncedAt: "", error: "", version: 0 },
+  update: { current: "", latest: "", available: false, phase: "idle", progress: 0, message: "", releaseUrl: "", checkedAt: "", canInstall: false },
   frame: { custom: false, maximized: false, active: true, nativeDrag: true }
 };
 
@@ -128,10 +129,13 @@ export async function start() {
   applyAppearance(state.settings);
   const health = await api.health();
   setState({ mode: health.mode || "desktop", version: health.version || "" });
+  announceVersion(health.version || "");
+  api.update().then((res) => { if (res.ok) setUpdate(res.update); });
   await hydrateFromHost();
   loadRatings();
   events = connectEvents({ onStatus: (status) => setState({ connection: status }) });
   events.on("archereye", () => loadRatings());
+  events.on("update", (u) => setUpdate(u));
   events.on("hello", () => { if (state.phase !== "boot") refreshSession(); });
   events.on("session", () => refreshSession());
   events.on("terms", () => loadTerms());
@@ -436,6 +440,16 @@ export function deletePlan(id) {
     return { ...ts, plans, activePlanId, enlistPlanId };
   });
 }
+/** Adds a plan received from a share code and opens it. */
+export function importSharedPlan(items, name) {
+  mutateTerm((ts) => {
+    const taken = new Set(ts.plans.map((p) => p.name));
+    let unique = String(name || "Shared plan").slice(0, 36);
+    for (let n = 2; taken.has(unique); n++) unique = `${String(name).slice(0, 33)} ${n}`;
+    const plan = { ...createPlan(unique), items };
+    return { ...ts, plans: [...ts.plans, plan], activePlanId: plan.id };
+  });
+}
 export const renamePlan = (id, name) => mutateTerm((ts) => ({ ...ts, plans: ts.plans.map((p) => (p.id === id ? { ...p, name: name.trim().slice(0, 40) || p.name } : p)) }));
 export const selectPlan = (id) => mutateTerm((ts) => ({ ...ts, activePlanId: id }), { record: false });
 export const setEnlistPlan = (id) => mutateTerm((ts) => ({ ...ts, enlistPlanId: id }));
@@ -618,6 +632,44 @@ function notifyDiscord(content) {
   if (!discordWebhook) return;
   const valid = /^\d{6,20}$/.test(String(discordUserId || ""));
   api.discordNotify({ webhookUrl: discordWebhook, content: `${valid ? `<@${discordUserId}> ` : ""}${content}`, allowed_mentions: valid ? { users: [String(discordUserId)] } : { parse: [] } });
+}
+
+// --------------------------------------------------------------- updates
+let toastedUpdate = "";
+let lastUpdateError = "";
+function setUpdate(u) {
+  if (!u) return;
+  setState({ update: { ...state.update, ...u } });
+  if (u.available && u.phase === "idle" && toastedUpdate !== u.latest) {
+    toastedUpdate = u.latest;
+    toast({ title: `ArcherPlan ${u.latest} is out`, message: "Your plans stay.", timeout: 12000, action: u.canInstall ? { label: "Update", run: installUpdate } : { label: "Download", run: () => openExternal(u.releaseUrl) } });
+  }
+  if (u.phase === "error" && u.message && u.message !== lastUpdateError) {
+    lastUpdateError = u.message;
+    toast({ title: "Couldn't update", message: u.message, tone: "warn", timeout: 9000, action: { label: "Download", run: () => openExternal(u.releaseUrl) } });
+  }
+  if (u.phase !== "error") lastUpdateError = "";
+}
+export async function checkForUpdate() {
+  const res = await api.checkUpdate();
+  if (res.ok) setUpdate(res.update);
+  return res.ok ? res.update : null;
+}
+export async function installUpdate() {
+  const u = state.update;
+  if (!u.canInstall) { openExternal(u.releaseUrl); return; }
+  if (state.auto.armed && !(await confirmDialog({ title: `Update to ${u.latest}?`, message: "ArcherPlan restarts. Auto-enlist turns back on by itself.", confirmLabel: "Update" }))) return;
+  const res = await api.installUpdate();
+  if (res.ok) setUpdate(res.update);
+  else toast({ title: "Couldn't update", message: res.message, tone: "warn" });
+}
+export function openExternal(url) { if (url) globalThis.open?.(url, "_blank", "noopener"); }
+/** "Updated to 1.2.0" once after a version change. */
+function announceVersion(version) {
+  if (!/^\d+\.\d+\.\d+/.test(version)) return;
+  let last = "";
+  try { last = globalThis.localStorage?.getItem("archerplan.lastVersion") || ""; globalThis.localStorage?.setItem("archerplan.lastVersion", version); } catch { }
+  if (last && last !== version) toast({ title: `Updated to ${version}`, tone: "success", timeout: 7000, action: { label: "What's new", run: () => openExternal(`https://github.com/TwoDeann/archerplan/releases/tag/v${version}`) } });
 }
 
 // ------------------------------------------------------------- ArcherEye

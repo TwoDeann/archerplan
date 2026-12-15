@@ -7,6 +7,7 @@ import { search } from "../core/search.mjs";
 import { activeCount } from "../app/filters.mjs";
 import { openFinder, finderState } from "./finder.mjs";
 import { ratingChip } from "./rating.mjs";
+import { shareMenu } from "./share.mjs";
 import { termLabel } from "../core/terms.mjs";
 import { addCourse, addItem, removeItem, swapSection, unplace, toggleBackup, moveBackup } from "../core/plan.mjs";
 import { fmtTime, fmtRange, fmtBlockRange, fmtMeetings, profName, roomText, slotsState, colorVars } from "./format.mjs";
@@ -53,6 +54,7 @@ export function mountPlan(root, head) {
     "select-plan": (e, el) => S.selectPlan(el.dataset.id),
     "add-plan": () => S.addPlan(),
     "plan-menu": (e, el) => planMenu(el),
+    share: (e, el) => shareMenu(el),
     "undo": () => S.undo(),
     "redo": () => S.redo(),
     "generate": () => openGenerator(),
@@ -321,6 +323,7 @@ function renderToolbar(s, pv) {
     <button class="btn ghost sm icon-only" data-action="undo" aria-label="Undo" title="Undo (Ctrl+Z)" ${s.canUndo ? "" : raw("disabled")}>${icon("undo", "sm")}</button>
     <button class="btn ghost sm icon-only" data-action="redo" aria-label="Redo" title="Redo (Ctrl+Y)" ${s.canRedo ? "" : raw("disabled")}>${icon("redo", "sm")}</button>
     <button class="btn ghost sm icon-only" data-action="plan-menu" aria-label="Plan options" title="Plan options">${icon("more", "sm")}</button>
+    <button class="btn ghost sm" data-action="share" aria-haspopup="menu" title="Share this plan">${icon("send", "sm")} Share</button>
     <button class="btn sm" data-action="generate" ${pv.plan.items.length ? "" : raw("disabled")} title="Find conflict-free combinations">${icon("shuffle", "sm")} Auto-arrange</button>
     <button class="btn ghost sm only-narrow sections-toggle" data-action="toggle-sections">${icon("panel", "sm")} Sections</button>`;
 }

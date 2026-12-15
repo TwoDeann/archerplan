@@ -83,11 +83,15 @@ public sealed class Form1 : Form
             var events = new EventHub();
             var terms = new TermService(_portal, _enlistment);
             var catalog = new CatalogService(_portal, terms, events);
+            void NotifyInBackground(string title, string message) => BeginInvoke(() => { if (!IsForeground()) Notify(title, message, ToolTipIcon.Info); });
+            var updates = new UpdateService(events, () => _enlistment.IsCritical, NotifyInBackground, RestartInto);
             _server = new ApiServer(binding.Value.Listener, binding.Value.Port, _portal, _enlistment, terms, catalog, events, _shutdown.Token)
             {
-                Notifier = (title, message) => BeginInvoke(() => { if (!IsForeground()) Notify(title, message, ToolTipIcon.Info); })
+                Notifier = NotifyInBackground,
+                Updates = updates
             };
             _ = Task.Run(_server.RunAsync);
+            updates.Start(_shutdown.Token);
 
             _portal.SessionChanged += session =>
             {
@@ -179,6 +183,19 @@ public sealed class Form1 : Form
         }
         catch { }
     }
+
+    /// <summary>Starts the freshly installed EXE (it waits for this process to exit) and quits.</summary>
+    private void RestartInto(string exe, string arguments) => BeginInvoke(() =>
+    {
+        try { Process.Start(new ProcessStartInfo(exe, arguments) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) ?? "" }); }
+        catch (Exception ex)
+        {
+            Notify("Update installed", $"Start ArcherPlan again to finish ({ex.Message}).", ToolTipIcon.Warning);
+            return;
+        }
+        _quitRequested = true;
+        Close();
+    });
 
     private bool IsForeground() => Visible && WindowState != FormWindowState.Minimized && Form.ActiveForm == this;
 

@@ -13,6 +13,8 @@ ArcherPlan is a Windows app for DLSU students: plan next term's classes from you
 - **Watchlist.** Watch a course, all courses in a plan, or a whole search. ArcherPlan re-checks every few minutes and tells you in the app, in Windows and on Discord when slots are added, a full class opens, or a new section appears.
 - **Professor ratings.** ArcherEye's public reviews are mirrored daily and matched locally, so every section shows a "would take again" rating; click it for leniency, DL attainability and workload.
 - **Progress.** Curriculum standing, what you can take next term, a graduation check, and flowchart import.
+- **Share plans.** Copy a share code (one line) or an image of your week. Friends paste the code into ArcherPlan to get your plan; it also moves a plan to another PC.
+- **Updates itself.** When a new version is out, ArcherPlan tells you and updates in one click.
 - **Multiple accounts.** Friends can each sign in with their own Archers Hub account on the same PC; everything is kept per account.
 
 ## Run it
@@ -20,6 +22,8 @@ ArcherPlan is a Windows app for DLSU students: plan next term's classes from you
 1. Download `ArcherPlan-<version>-win-x64.exe` from the GitHub release (one file, no installer).
 2. Windows 10 1809+ with the Microsoft Edge WebView2 Runtime (already on Windows 11).
 3. Double-click, sign in on the real Archers Hub page, confirm the term, start planning.
+
+Plans are saved on the PC you use, per account and per term (nothing is uploaded). To continue on another PC, copy a share code and paste it there.
 
 Closing the window keeps ArcherPlan in the tray so auto-enlist and watches keep running; quit from the tray icon. Minimize works like any app.
 

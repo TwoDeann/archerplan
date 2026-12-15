@@ -34,6 +34,8 @@ internal sealed class ApiServer
     public EventHub Events => _events;
     /// <summary>Shows a Windows notification (title, message). Set by the window.</summary>
     public Action<string, string>? Notifier { get; set; }
+    /// <summary>GitHub release checks + self-update. Set by the window.</summary>
+    public UpdateService? Updates { get; set; }
 
     public ApiServer(HttpListener listener, int port, PortalConnector portal, EnlistmentService enlistment, TermService terms, CatalogService catalog, EventHub events, CancellationToken shutdown)
     {
@@ -242,6 +244,16 @@ internal sealed class ApiServer
                 await WriteAsync(context, await _archerEye.GetAsync(q["refresh"] == "1"));
                 return;
 
+            case "/api/update":
+                await WriteAsync(context, UpdateResult(Updates?.Current));
+                return;
+            case "/api/update/check":
+                await WriteAsync(context, UpdateResult(Updates is null ? null : await Updates.CheckAsync()));
+                return;
+            case "/api/update/install":
+                await WriteAsync(context, UpdateResult(Updates?.Install()));
+                return;
+
             case "/api/notify":
                 Notifier?.Invoke(Arg("title"), Arg("message"));
                 await WriteAsync(context, new { ok = Notifier is not null });
@@ -266,6 +278,9 @@ internal sealed class ApiServer
         }
         await WriteAsync(context, new { ok = false, status = "not-found", message = "Unknown API route" }, 404);
     }
+
+    private static object UpdateResult(UpdateService.Status? status) =>
+        status is null ? new { ok = false, status = "updates-unavailable", message = "Updates aren't available in this build." } : new { ok = true, update = status };
 
     private async Task DiscordAsync(HttpListenerContext context, JsonElement input)
     {

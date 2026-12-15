@@ -1,3 +1,9 @@
+## 1.2.0 — share plans, in-app updates
+
+- **Share a plan.** Plan → Share → Copy share code gives one line to paste in Discord or Messenger. A friend pastes it anywhere in ArcherPlan to preview it and add it as a new plan (same term: sections and backups included; other term: just the courses). Only your first name goes into the code. Also works to move a plan to another PC.
+- **Share as an image.** Copy or save your week as a clean PNG.
+- **Updates.** ArcherPlan checks GitHub for a new version at launch and every 6 hours, shows "Update to x.y.z" in the sidebar (plus a Windows notification when it's in the background), and updates in one click: it downloads the new EXE, checks its SHA-256, swaps it in place and restarts. Plans, sign-ins and auto-enlist carry over. Updating is blocked while auto-enlist is about to run.
+
 ## 1.1.0 — own title bar, curriculum search, Find classes, smarter watchlist, ArcherEye ratings
 
 - **Window.** The app now draws its own title bar on a real Windows frame: shadow, snapping, Win+arrow keys and resizing all work, and there is no second bar. Navigation moved into a sidebar (icon rail on smaller screens). Minimize goes to the taskbar; closing still keeps auto-enlist running from the tray.

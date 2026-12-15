@@ -1,6 +1,6 @@
 // ArcherPlan web UI entry: window shell (sidebar + title bar), routing,
 // command palette, keyboard, ticking clocks.
-import { html, icon, patch, $, $$, openMenu, confirmDialog } from "./ui/dom.mjs";
+import { html, icon, patch, $, $$, openMenu, confirmDialog, toast } from "./ui/dom.mjs";
 import * as S from "./app/store.mjs";
 import { api } from "./bridge.mjs";
 import { inDesktopFrame, postWindow, onWindowState } from "./app/frame.mjs";
@@ -15,6 +15,7 @@ import { mountProgress } from "./views/progress.mjs";
 import { mountSettings } from "./views/settings.mjs";
 import { renderOnboarding } from "./views/onboarding.mjs";
 import { openGenerator } from "./views/generator.mjs";
+import { openImport } from "./views/share.mjs";
 import { initials, countdownText } from "./views/format.mjs";
 
 const VIEWS = {
@@ -110,6 +111,7 @@ function sidebarMarkup(s) {
     <nav class="sb-nav" aria-label="Main">${nav}</nav>
     <div class="sb-fill"></div>
     <div class="sb-foot">
+      ${updateRow(s)}
       ${catalogStatus(s)}
       ${enlistCard(s)}
       <div class="sb-account-row">
@@ -124,6 +126,16 @@ function catalogStatus(s) {
   if (!c.progress?.running) return s.mode === "dev" ? html`<div class="sb-meta" title="Invented sample data">Sample data</div>` : "";
   const pct = c.progress.total ? Math.round((c.progress.done / c.progress.total) * 100) : 0;
   return html`<div class="sb-progress" title="Loading classes from Archers Hub"><div class="sb-progress-text"><span class="nav-label">Loading classes</span><span class="num">${c.progress.total ? `${pct}%` : ""}</span></div><div class="progress"><i style="transform:scaleX(${pct / 100})"></i></div></div>`;
+}
+
+function updateRow(s) {
+  const u = s.update;
+  if (!u.available && u.phase !== "downloading" && u.phase !== "installing") return "";
+  if (u.phase === "downloading" || u.phase === "installing") {
+    const pct = u.phase === "installing" ? 100 : u.progress || 0;
+    return html`<div class="sb-progress" title="Updating to ${u.latest}"><div class="sb-progress-text"><span class="nav-label">${u.phase === "installing" ? "Restarting" : `Updating to ${u.latest}`}</span><span class="num">${u.phase === "installing" ? "" : `${pct}%`}</span></div><div class="progress"><i style="transform:scaleX(${pct / 100})"></i></div></div>`;
+  }
+  return html`<button class="sb-update" data-update title="ArcherPlan ${u.latest} is available">${icon("download", "sm")}<span class="nav-label">Update to ${u.latest}</span></button>`;
 }
 
 function enlistCard(s) {
@@ -146,6 +158,7 @@ function statusMarkup(s) {
 
 // ------------------------------------------------------------ shell events
 document.addEventListener("click", (event) => {
+  if (event.target.closest("[data-update]")) { S.installUpdate(); return; }
   const cap = event.target.closest("[data-window]");
   if (cap) { postWindow(cap.dataset.window); return; }
   const nav = event.target.closest("[data-nav]");
@@ -239,6 +252,8 @@ function openPalette() {
     { label: "Find classes", hint: "Plan", run: () => { S.navigate("plan"); setTimeout(() => mounted.instance?.openFinder?.(), 50); } },
     { label: "Auto-arrange", hint: "Plan", run: () => { S.navigate("plan"); setTimeout(openGenerator, 50); } },
     { label: "Auto-enlist", hint: "Enlist", run: () => S.navigate("enlist") },
+    { label: "Import a plan", hint: "Plan", run: () => { S.navigate("plan"); setTimeout(() => openImport(), 50); } },
+    { label: "Check for updates", hint: "App", run: async () => { const u = await S.checkForUpdate(); if (u && !u.available) toast({ title: "ArcherPlan is up to date", tone: "success", timeout: 2500 }); } },
     { label: "Refresh classes", hint: "Courses", run: () => S.startIndex(S.getState().termId, { force: true }) },
     { label: "Open Archers Hub", hint: "Web", run: () => api.openPortal("dashboard") },
     ...ORDER.map((name) => ({ label: VIEWS[name].label, hint: "Go to", run: () => S.navigate(name) }))

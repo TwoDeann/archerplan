@@ -16,6 +16,7 @@ export function mountSettings(root, head) {
     <section class="group" id="set-plan"></section>
     <section class="group" id="set-alerts"></section>
     <section class="group" id="set-data"></section>
+    <section class="group" id="set-about"></section>
   </div>`);
 
   const off = delegate(root, "click", {
@@ -46,6 +47,8 @@ export function mountSettings(root, head) {
       toast({ title: "Plans deleted", action: { label: "Undo", run: S.undo } });
     },
     "open-portal": () => api.openPortal("dashboard"),
+    "check-update": async (e, el) => { el.disabled = true; const u = await S.checkForUpdate(); el.disabled = false; if (u && !u.available && !u.message) toast({ title: "ArcherPlan is up to date", tone: "success", timeout: 2500 }); },
+    "install-update": () => S.installUpdate(),
     "refresh-ratings": async (e, el) => { el.disabled = true; await S.loadRatings({ refresh: true }); el.disabled = false; const r = S.getState().ratings; toast(r.error ? { title: "Couldn't refresh ratings", message: r.error, tone: "warn" } : { title: "Ratings updated", tone: "success", timeout: 2000 }); }
   });
   root.addEventListener("change", async (e) => {
@@ -101,8 +104,24 @@ export function mountSettings(root, head) {
       <div class="row setting"><span class="what"><strong>Professor ratings</strong><span>${s.ratings.loaded ? `ArcherEye · ${plural(s.ratings.count, "professor")}${s.ratings.syncedAt ? ` · ${relativeTime(s.ratings.syncedAt)}` : ""}` : s.ratings.error || "ArcherEye"}</span></span><button class="btn sm" data-action="refresh-ratings" ${s.ratings.loading ? raw("disabled") : ""}>${s.ratings.loading ? html`<span class="spinner"></span>` : "Refresh"}</button></div>
       <div class="row setting"><span class="label">Class cache</span><button class="btn sm" data-action="clear-cache">Clear</button></div>
       <div class="row setting"><span class="label">Archers Hub</span><button class="btn sm" data-action="open-portal">Open</button></div>
-      <div class="row setting"><span class="label">This term's plans</span><button class="btn sm danger" data-action="clear-term">Delete</button></div></div>
-      <p class="group-foot faint">ArcherPlan ${s.version ? `${s.version}` : ""}${s.mode === "dev" ? " · preview data" : ""}</p>`);
+      <div class="row setting"><span class="label">This term's plans</span><button class="btn sm danger" data-action="clear-term">Delete</button></div>
+      </div>`);
+    patch($("#set-about", root), html`<div class="group-head"><h2>ArcherPlan</h2></div><div class="rows">${updateRow(s)}</div>${s.mode === "dev" ? html`<p class="group-foot faint">Preview data</p>` : ""}`);
   }
   return { update, unmount: off };
+}
+
+function updateRow(s) {
+  const u = s.update;
+  const version = s.version || u.current || "";
+  let detail = u.checkedAt ? `Up to date · checked ${relativeTime(u.checkedAt)}` : "Checks for updates automatically";
+  let action = html`<button class="btn sm" data-action="check-update" ${u.phase === "checking" ? raw("disabled") : ""}>${u.phase === "checking" ? html`<span class="spinner"></span>` : "Check now"}</button>`;
+  if (u.available) {
+    detail = `${u.latest} is available`;
+    action = html`<button class="btn sm primary" data-action="install-update">${u.canInstall ? "Update" : "Download"}</button>`;
+  }
+  if (u.phase === "downloading") { detail = `Downloading ${u.latest} · ${u.progress || 0}%`; action = html`<span class="spinner"></span>`; }
+  if (u.phase === "installing") { detail = "Restarting…"; action = html`<span class="spinner"></span>`; }
+  if (u.message && u.phase !== "downloading") detail = u.message;
+  return html`<div class="row setting"><span class="what"><strong>Version ${version || "—"}</strong><span>${detail}</span></span>${action}</div>`;
 }

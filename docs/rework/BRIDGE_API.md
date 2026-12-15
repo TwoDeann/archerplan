@@ -89,6 +89,9 @@ AutoJob = { termId: string, items: PlanItem[], opensAt?: string, phase: "armed"|
 
 | POST | `/api/discord/notify` | `{ webhookUrl, content, embeds?, allowed_mentions? }` | `{ ok }` |
 | POST | `/api/notify` | `{ title, message }` | `{ ok }` (Windows notification, shown only when the window isn't in front) |
+| GET | `/api/update` | | `{ ok, update: { current, latest, available, phase: idle\|checking\|downloading\|installing\|error, progress, message, releaseUrl, checkedAt, canInstall } }`; changes also arrive as SSE `update` |
+| POST | `/api/update/check` | `{}` | same (checks GitHub's `/releases/latest` redirect now) |
+| POST | `/api/update/install` | `{}` | same; downloads, verifies SHA-256, swaps the EXE in place, restarts (refused while auto-enlist is about to run) |
 | POST | `/api/discord/test` | `{ webhookUrl, content, allowed_mentions? }` | `{ ok }` |
 | POST | `/api/flowchart/parse` | `{ fileName, contentType, data /* base64 */ }` | existing FlowchartParser result |
 | GET | `/api/archereye` | `refresh=1?` | `{ ok, syncedAt, count, rows: Review[] }`: the host's mirror of ArcherEye's public reviews (disk cache, refreshed in the background after 12 h); the UI aggregates and matches names locally (`src/core/ratings.mjs`) |

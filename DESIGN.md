@@ -258,6 +258,10 @@ Small, consistent radii: 4px badges and kbd, 6px buttons, fields and calendar bl
 
 **Find classes.** A wide sheet: filters column (curriculum or all, class type, professor, section, only-on days, time window, slots, fits my plan) and live results grouped by course; clicking a section puts it in the plan; "Watch this search" turns the filters into a watch.
 
+**Sharing.** A ghost Share button in the Plan title bar opens a menu: Copy share code, Copy as image, Save image, Import a plan. Pasting a code anywhere opens the import preview: a dialog titled with the plan ("Maria's Plan A"), term and counts, one row per course (code, section, meeting times, a status badge only when something didn't carry over) and Add as new plan. The image is the week on the Surface colour with the same block palette, plan name, term, units and days on campus.
+
+**Updates.** When a newer version exists the sidebar foot shows a green-tint "Update to x.y.z" row (icon only on the rail), which becomes a progress bar while downloading; Settings ends with an ArcherPlan group showing the version and Check now / Update.
+
 **ArcherEye rating chip.** "Would take again" percent and review count in an 18px capsule (green tint when 75%+, red text under 45%); click for a popover with bars for take-again, lenient and DL attainable, workload and a link to ArcherEye.
 
 **Source list.** Course rows with a hue dot, bold code and one secondary line; selection is a neutral Fill Strong capsule under a caption header.

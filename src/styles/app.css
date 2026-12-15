@@ -219,6 +219,8 @@ p { margin: 0; text-wrap: pretty; }
 .sb-icon:hover { background: var(--fill); color: var(--text); }
 .sb-icon[aria-current="page"] { background: var(--fill-2); color: var(--accent); }
 .grow { flex: 1; min-width: 0; }
+.sb-update { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 0; border-radius: var(--r); background: var(--accent-soft); color: var(--accent-text); font-weight: 580; text-align: left; transition: filter var(--t-fast); }
+.sb-update:hover { filter: brightness(0.96); }
 kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: var(--r-xs); background: var(--btn); box-shadow: var(--shadow-control); color: var(--text-3); font: 500 10.5px/1 var(--font); }
 .view { flex: 1; min-height: 0; overflow: auto; position: relative; }
 .view-enter { animation: view-in var(--t-slow) var(--ease) both; }
@@ -488,6 +490,15 @@ button.chip:hover { background: var(--fill-2); color: var(--text); }
 .rating-pop .btn { align-self: flex-start; }
 .prof-cell { display: inline-flex; align-items: center; gap: 6px; }
 
+/* sharing */
+.share-input { height: auto; min-height: 88px; padding: 8px 10px; resize: vertical; font: 500 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; word-break: break-all; }
+.import-list { display: flex; flex-direction: column; margin-top: 10px; max-height: 340px; overflow: auto; }
+.import-row { display: grid; grid-template-columns: 92px 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 34px; padding: 4px 2px; border-top: 1px solid var(--line-soft); font-size: 12.5px; }
+.import-row:first-child { border-top: 0; }
+.import-row strong { font-weight: 650; }
+.import-row .sec { font-weight: 600; color: var(--text-2); }
+.import-row .when { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
 /* find classes */
 .dialog.wide:has(.finder) { width: min(1040px, 100%); }
 .dialog-foot .spacer { flex: 1; }
@@ -692,7 +703,7 @@ button.log-row:hover { background: var(--fill); }
   .sidebar .nav-label, .sb-term-text, .sb-term > .icon, .sb-search kbd, .sb-progress-text, .sb-meta { display: none; }
   .sb-top { justify-content: center; padding: 0; }
   .sb-term { padding: 0; width: 40px; justify-content: center; }
-  .sb-search, .nav-item, .sb-note { justify-content: center; padding: 0; }
+  .sb-search, .nav-item, .sb-note, .sb-update { justify-content: center; padding: 0; }
   .nav-item .count { position: absolute; top: 2px; right: 2px; min-width: 15px; height: 15px; font-size: 10px; padding: 0 3px; }
   .nav-item .live-dot { position: absolute; top: 7px; right: 8px; }
   .sb-card { justify-content: center; padding: 6px; box-shadow: none; background: none; }

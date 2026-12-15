@@ -1,4 +1,4 @@
-# ArcherPlan architecture (1.1)
+# ArcherPlan architecture (1.2)
 
 ## Runtime boundary
 
@@ -27,6 +27,7 @@ ArcherPlan is a WinForms host around a local web UI. The host owns the process, 
 - `CatalogService.cs` indexes Course Finder per account and term (parallel, streamed over SSE, cached on disk). `RefreshCoursesAsync` re-reads live slots for a batch of courses in one task.
 - `ArcherEyeService.cs` mirrors ArcherEye's public reviews (read-only RPC, ~25 parallel pages, trimmed columns) to `%LOCALAPPDATA%\ArcherPlan\archereye.json` and refreshes it in the background after 12 hours.
 - `EnlistmentService` arms, warms and polls the enlistment window, then drives the portal's own Save & Next. Final Submit is blocked at the API and in the page.
+- `UpdateService.cs` follows `github.com/TwoDeann/archerplan/releases/latest` (a redirect, so no API rate limit) at launch and every 6 h. Install downloads `ArcherPlan-<v>-win-x64.exe` + `.sha256`, verifies the hash, renames the running EXE to `.old` (allowed while running; deleting isn't), moves the new file into the same path (shortcuts keep working) and starts it with `--updated-from <old> --wait-pid <pid>`; the new process waits on the single-instance mutex, then deletes `.old`.
 
 ## Web UI
 
@@ -42,6 +43,7 @@ ArcherPlan is a WinForms host around a local web UI. The host owns the process, 
 4. The planner's course search defaults to the remaining curriculum (not taken or failed); Find classes adds offering filters.
 5. Watches (course, list of courses, saved search) are checked on a timer: the watched courses refresh in one batch, the catalog is snapshotted, and new sections, opened slots and added slots are reported in-app, as a Windows notification when the window isn't in front, and on Discord.
 6. ArcherEye rows load once per launch; `core/ratings.mjs` aggregates per professor and matches Archers Hub names (comma or natural order, compound surnames, initials; ambiguous names stay unmatched).
+7. Share codes (`core/share.mjs`) are `AP1-` + base64url(deflate-raw(JSON)) of a plan's course/section ids and labels for one term; pasting one anywhere opens an import preview. No server.
 
 ## State ownership
 

@@ -31,6 +31,7 @@ const opens = new Date(Date.now() + (process.env.MOCK_WINDOW === "open" ? -60000
 opens.setUTCMinutes(0, 0, 0);
 const windowState = () => (Date.now() >= opens.getTime() ? "open" : "not-open");
 const jobs = new Map();
+let updateState = { current: "1.2.0", latest: process.env.MOCK_UPDATE === "1" ? "1.3.0" : "1.2.0", available: process.env.MOCK_UPDATE === "1", phase: "idle", progress: 0, message: "", releaseUrl: "https://github.com/TwoDeann/archerplan/releases", checkedAt: new Date().toISOString(), canInstall: true };
 let uiState = null;
 
 function catalogFor(term) {
@@ -178,6 +179,17 @@ async function api(req, res, url, body) {
   if (p === "/api/enlistment/auto/disarm") { const job = jobs.get(term); jobs.delete(term); if (job) publish("auto-enlist", { ...job, phase: "disarmed", message: "Auto-enlist is off." }); return send(res, 200, { ok: true }); }
   if (p === "/api/archereye") return send(res, 200, { ok: true, syncedAt: new Date().toISOString(), count: fakeReviews().length, rows: fakeReviews() });
   if (p === "/api/notify") return send(res, 200, { ok: false });
+  // MOCK_UPDATE=1 pretends a newer release is out (install is simulated, nothing is downloaded).
+  if (p === "/api/update" || p === "/api/update/check") return send(res, 200, { ok: true, update: updateState });
+  if (p === "/api/update/install") {
+    updateState = { ...updateState, phase: "downloading", progress: 0 };
+    const tick = setInterval(() => {
+      updateState = { ...updateState, progress: Math.min(100, updateState.progress + 20) };
+      if (updateState.progress >= 100) { clearInterval(tick); updateState = { ...updateState, phase: "error", progress: 0, message: "Preview mode doesn't install updates." }; }
+      publish("update", updateState);
+    }, 500);
+    return send(res, 200, { ok: true, update: updateState });
+  }
   if (p === "/api/catalog/refresh") {
     // Live re-check: now and then a department "adds slots" so watch alerts can be previewed.
     const c = catalogFor(term);

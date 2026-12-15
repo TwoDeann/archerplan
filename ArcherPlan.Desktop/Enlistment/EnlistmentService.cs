@@ -257,6 +257,10 @@ internal sealed class EnlistmentService : IEnlistmentService
         catch { }
     }
 
+    /// <summary>True while a job is about to fire or is saving; restarting now could cost the student a slot.</summary>
+    public bool IsCritical => _jobs.Values.Any(j => j.Phase is "warming" or "polling" or "submitting" or "retrying"
+        || (j.Phase == "armed" && j.OpensAt is { } opens && opens - ServerNow < TimeSpan.FromMinutes(15)));
+
     private static bool IsActive(string phase) => phase is "armed" or "warming" or "polling" or "submitting" or "retrying";
 
     private async Task RunJobAsync(AutoJob job)

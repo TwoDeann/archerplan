@@ -12,14 +12,22 @@ static class Program
     private static Mutex? _singleInstance;
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        // After a self-update the new EXE is started by the old one: wait for it to let go first.
+        var waitPid = ArgValue(args, "--wait-pid");
         _singleInstance = new Mutex(initiallyOwned: true, name: "Local\\ArcherPlan.Desktop.SingleInstance", createdNew: out var createdNew);
+        if (!createdNew && waitPid.Length > 0)
+        {
+            try { createdNew = _singleInstance.WaitOne(TimeSpan.FromSeconds(30)); }
+            catch (AbandonedMutexException) { createdNew = true; }
+        }
         if (!createdNew)
         {
             FocusExistingInstance();
             return;
         }
+        Host.UpdateService.CleanUpAfterUpdate(ArgValue(args, "--updated-from"));
 
         ApplicationConfiguration.Initialize();
         if (!WebView2Available())
@@ -36,6 +44,12 @@ static class Program
         _singleInstance.ReleaseMutex();
         _singleInstance.Dispose();
         _singleInstance = null;
+    }
+
+    private static string ArgValue(string[] args, string name)
+    {
+        var index = Array.FindIndex(args, a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase));
+        return index >= 0 && index + 1 < args.Length ? args[index + 1] : "";
     }
 
     private static bool WebView2Available()
