@@ -8,7 +8,7 @@
 import { toMinutes, formatTime } from "./time.mjs";
 import { DAYS } from "./schedule.mjs";
 
-const DEFAULT_WEIGHTS = { campusDay: 120, onlineDay: 45, gapMinute: 0.5, earlyMinute: 0.35, lateMinute: 0.3, fullSection: 220, preferredProf: -30, shortGap: 60 };
+const DEFAULT_WEIGHTS = { campusDay: 120, onlineDay: 45, gapMinute: 0.5, earlyMinute: 0.35, lateMinute: 0.3, fullSection: 220, preferredProf: -30, shortGap: 60, f2fMeeting: 0, onlineMeeting: 0 };
 
 function patternKey(offering) {
   return (offering.meetings || []).map((m) => `${m.day}${m.start}${m.end}${m.online ? "o" : "f"}`).sort().join("|");
@@ -87,7 +87,8 @@ function evaluate(chosen, fixedMeetings, weights, prefer) {
     if (prefer.length && prefer.some((p) => String(best.professor || "").toLowerCase().includes(p))) preferredHits += 1;
     if (Number(best.capacity) > 0 && !(best.slots > 0)) full += 1;
   }
-  let campus = 0, online = 0, gapMinutes = 0, shortGaps = 0, early = 0, late = 0, earliest = 1440, latest = 0;
+  let campus = 0, online = 0, gapMinutes = 0, shortGaps = 0, early = 0, late = 0, earliest = 1440, latest = 0, f2fMeetings = 0, onlineMeetings = 0;
+  for (const pattern of chosen) for (const m of pattern.meetings) { if (m.online) onlineMeetings += 1; else f2fMeetings += 1; }
   const free = [];
   for (const day of DAYS) {
     const list = perDay[day].sort((a, b) => a.s - b.s);
@@ -104,8 +105,8 @@ function evaluate(chosen, fixedMeetings, weights, prefer) {
     early += Math.max(0, 9 * 60 - list[0].s);
     late += Math.max(0, Math.max(...list.map((m) => m.e)) - 18 * 60);
   }
-  const score = campus * weights.campusDay + online * weights.onlineDay + gapMinutes * weights.gapMinute + early * weights.earlyMinute + late * weights.lateMinute + full * weights.fullSection + preferredHits * weights.preferredProf + shortGaps * weights.shortGap;
-  return { score, stats: { campusDays: campus, onlineDays: online, daysOff: free, totalGapMinutes: gapMinutes, earliest: earliest === 1440 ? null : earliest, latest: latest || null, fullSections: full } };
+  const score = campus * weights.campusDay + online * weights.onlineDay + gapMinutes * weights.gapMinute + early * weights.earlyMinute + late * weights.lateMinute + full * weights.fullSection + preferredHits * weights.preferredProf + shortGaps * weights.shortGap + f2fMeetings * weights.f2fMeeting + onlineMeetings * weights.onlineMeeting;
+  return { score, stats: { f2fMeetings, onlineMeetings, campusDays: campus, onlineDays: online, daysOff: free, totalGapMinutes: gapMinutes, earliest: earliest === 1440 ? null : earliest, latest: latest || null, fullSections: full } };
 }
 
 function reasonsFor(stats) {

@@ -16,7 +16,7 @@ internal sealed class ArcherBotClient
     private const string FunctionUrl = "https://yaopqemgjttfznqqomij.supabase.co/functions/v1/archerbot";
     private const string PublishableKey = "sb_publishable_B4TxjTEaYPfTMKIC3gNXtw_FBxVAg4G";
     private const int MaxMessages = 8;
-    private const int MaxMessageChars = 1200;
+    private const int MaxMessageChars = 1200; // assistant turns carry a short summary of their result
     private const int MaxContextChars = 8000;
 
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(30) };
@@ -46,27 +46,57 @@ internal sealed class ArcherBotClient
         catch { return Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(); }
     }
 
-    /// <summary>input: { messages: [{ role, content }], context }. Returns the function's JSON (or an error object).</summary>
+    /// <summary>
+    /// input: { mode: "command", messages: [{ role, content }], context } |
+    ///        { mode: "search", queries: string[] } | { mode: "answer", question, chunkIds: int[] }.
+    /// Returns the function's JSON (or an error object).
+    /// </summary>
     public async Task<object> AskAsync(JsonElement input, CancellationToken cancellation)
     {
-        var messages = new List<object>();
-        if (input.ValueKind == JsonValueKind.Object && input.TryGetProperty("messages", out var list) && list.ValueKind == JsonValueKind.Array)
+        var mode = input.ValueKind == JsonValueKind.Object ? TermService.Str(input, "mode") : "";
+        object payload;
+        if (mode == "search")
         {
-            foreach (var m in list.EnumerateArray().TakeLast(MaxMessages))
-            {
-                var role = TermService.Str(m, "role");
-                var content = TermService.Str(m, "content");
-                if ((role == "user" || role == "assistant") && content.Length > 0)
-                    messages.Add(new { role, content = content.Length > MaxMessageChars ? content[..MaxMessageChars] : content });
-            }
+            var queries = new List<string>();
+            if (input.TryGetProperty("queries", out var qs) && qs.ValueKind == JsonValueKind.Array)
+                foreach (var q in qs.EnumerateArray().Take(3))
+                    if (q.ValueKind == JsonValueKind.String && q.GetString() is { Length: >= 3 } text) queries.Add(text.Length > 120 ? text[..120] : text);
+            if (queries.Count == 0) return new { ok = false, status = "bad-request", message = "Nothing to search for." };
+            payload = new { installId = _installId.Value, mode, queries };
         }
-        if (messages.Count == 0) return new { ok = false, status = "bad-request", message = "Ask something first." };
-        var context = input.ValueKind == JsonValueKind.Object ? TermService.Str(input, "context") : "";
-        if (context.Length > MaxContextChars) context = context[..MaxContextChars];
+        else if (mode == "answer")
+        {
+            var question = TermService.Str(input, "question");
+            if (question.Length > 600) question = question[..600];
+            var ids = new List<int>();
+            if (input.TryGetProperty("chunkIds", out var list) && list.ValueKind == JsonValueKind.Array)
+                foreach (var id in list.EnumerateArray().Take(6))
+                    if (id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out var n) && n > 0) ids.Add(n);
+            if (question.Length == 0 || ids.Count == 0) return new { ok = false, status = "bad-request", message = "Nothing to answer." };
+            payload = new { installId = _installId.Value, mode, question, chunkIds = ids };
+        }
+        else
+        {
+            var messages = new List<object>();
+            if (input.ValueKind == JsonValueKind.Object && input.TryGetProperty("messages", out var list) && list.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var m in list.EnumerateArray().TakeLast(MaxMessages))
+                {
+                    var role = TermService.Str(m, "role");
+                    var content = TermService.Str(m, "content");
+                    if ((role == "user" || role == "assistant") && content.Length > 0)
+                        messages.Add(new { role, content = content.Length > MaxMessageChars ? content[..MaxMessageChars] : content });
+                }
+            }
+            if (messages.Count == 0) return new { ok = false, status = "bad-request", message = "Ask something first." };
+            var context = input.ValueKind == JsonValueKind.Object ? TermService.Str(input, "context") : "";
+            if (context.Length > MaxContextChars) context = context[..MaxContextChars];
+            payload = new { installId = _installId.Value, mode = "command", messages, context };
+        }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, FunctionUrl)
         {
-            Content = new StringContent(JsonSerializer.Serialize(new { installId = _installId.Value, messages, context }), Encoding.UTF8, "application/json")
+            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
         };
         request.Headers.Add("apikey", PublishableKey);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", PublishableKey);

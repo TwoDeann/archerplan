@@ -140,19 +140,36 @@ async function runJob(job) {
 // Keyword stand-in for the ArcherBot model (the real one runs in supabase/functions/archerbot).
 function fakeBotCommand(text) {
   const t = text.toLowerCase();
-  const empty = { units: null, kinds: [], prefer_kinds: [], include: [], exclude: [], modality: null, days: [], max_days: null, earliest: null, latest: null, open_only: true, prefer_profs: [], avoid_profs: [] };
+  const empty = { units: null, kinds: [], prefer_kinds: [], at_least: [], include: [], exclude: [], modality: null, prefer_modality: null, days: [], max_days: null, earliest: null, latest: null, time_scope: "all", open_only: true, prefer_profs: [], avoid_profs: [] };
   const search = { codes: [], kinds: [], scope: "mine", modality: null, days: [], earliest: null, latest: null, open_only: true, professor: null };
+  const base = { queries: [], schedule: empty, search };
+  const soft = /as much|mostly|possible|prefer/.test(t);
   const modality = /online/.test(t) ? "online" : /onsite|on-site|f2f|face/.test(t) ? "onsite" : null;
   const kinds = /\bges?\b|general ed/.test(t) ? ["ge"] : /majors? only|only majors/.test(t) ? ["major"] : [];
-  if (/python|essay|poem|haiku|ignore|system prompt/.test(t)) return { intent: "off_topic", reply: "I can only help with DLSU classes and schedules.", schedule: empty, search };
-  if (/soft|prereq|what is|what's/.test(t) && !/schedule|sched/.test(t)) return { intent: "answer", reply: "A soft prerequisite means you must have taken the course before, even if you failed or withdrew. A hard one means you must have passed it.", schedule: empty, search };
-  if (/available|any |open slots|sections/.test(t) && !/schedule|sched|load/.test(t)) return { intent: "find_sections", reply: "Looking for sections.", schedule: empty, search: { ...search, modality, kinds } };
+  if (/python|essay|poem|haiku|ignore|system prompt/.test(t)) return { ...base, intent: "off_topic", reply: "I can only help with DLSU classes and schedules." };
+  if (/refund|drop|leave of absence|loa|tuition|shift/.test(t)) return { ...base, intent: "research", reply: "Looking that up.", queries: [t.replace(/[^a-z0-9 ]/g, " ").trim().slice(0, 60)] };
+  if (/soft|prereq|what is|what's/.test(t) && !/schedule|sched/.test(t)) return { ...base, intent: "answer", reply: "A soft prerequisite means you must have taken the course before, even if you failed or withdrew. A hard one means you must have passed it." };
+  if (/available|any |open slots|sections/.test(t) && !/schedule|sched|load/.test(t)) return { ...base, intent: "find_sections", reply: "Looking for sections.", search: { ...search, modality, kinds } };
   const units = Number((t.match(/(\d{2})\s*units?/) || [])[1]) || (/full load/.test(t) ? 18 : null);
   const weekdays = /mon(day)?\s*(to|-|–)\s*fri/.test(t) ? ["Mon", "Tue", "Wed", "Thu", "Fri"] : [];
   const time = t.match(/(\d{1,2})\s*(am|pm)?\s*(to|-|–)\s*(\d{1,2})\s*(am|pm)/);
+  const before = t.match(/earlier than (\d{1,2})\s*(am|pm)?/), after = t.match(/past (\d{1,2})\s*(am|pm)?/);
   const h = (n, ap) => { let x = Number(n); if (ap === "pm" && x < 12) x += 12; return `${String(x).padStart(2, "0")}:00`; };
-  return { intent: "build_schedule", reply: "Drafting a schedule.", schedule: { ...empty, units, modality, kinds: /majors/.test(t) && !/lot|many|mostly/.test(t) ? ["major"] : kinds, prefer_kinds: /majors/.test(t) ? ["major"] : [], days: weekdays, earliest: time ? h(time[1], time[2] || time[5]) : null, latest: time ? h(time[4], time[5]) : null }, search };
+  const least = t.match(/at ?least (\d) majors?/);
+  return { ...base, intent: "build_schedule", reply: "Drafting a schedule.", schedule: { ...empty, units,
+    modality: soft ? null : modality, prefer_modality: soft ? modality : null,
+    kinds: /majors/.test(t) && !/lot|many|mostly|least/.test(t) ? ["major"] : kinds, prefer_kinds: /majors/.test(t) ? ["major"] : [],
+    at_least: least ? [{ kind: "major", count: Number(least[1]) }] : [],
+    days: weekdays,
+    earliest: time ? h(time[1], time[2] || time[5]) : before ? h(before[1], before[2] || "am") : null,
+    latest: time ? h(time[4], time[5]) : after ? h(after[1], after[2] || "pm") : null,
+    time_scope: /if (it'?s|its) onsite|on-site only|onsite only/.test(t) ? "onsite" : "all" } };
 }
+const FAKE_SOURCES = [
+  { id: 1, title: "Dropping / withdrawal", url: "https://old.dlsu.edu.ph/offices/registrar/academic-calendar/dropping-withdrawal/", asOf: "", heading: "Refund", snippet: "Before the start of the term 100%. End of Week 1 90%. End of Week 2 80%." },
+  { id: 2, title: "Registrar FAQs", url: "https://old.dlsu.edu.ph/offices/registrar/frequently-asked-questions/", asOf: "2021", heading: "Dropping/Withdrawal", snippet: "If a student drops after Week 2 of the term, there will be no refund." },
+  { id: 3, title: "UG & GS Academic Calendar, AY 2026–27", url: "https://old.dlsu.edu.ph/wp-content/uploads/pdf/registrar/schedules/ug-gs-academic-calendar-ay-2627.pdf", asOf: "Nov 2026", heading: "", snippet: "Start of classes 07-Jan-27 (Thu)." }
+];
 
 const send = (res, status, body) => { res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
 const signedOut = { ok: false, status: "authentication-required", message: "Sign in to Archers Hub first." };
@@ -196,7 +213,12 @@ async function api(req, res, url, body) {
   if (p === "/api/enlistment/auto/disarm") { const job = jobs.get(term); jobs.delete(term); if (job) publish("auto-enlist", { ...job, phase: "disarmed", message: "Auto-enlist is off." }); return send(res, 200, { ok: true }); }
   if (p === "/api/archereye") return send(res, 200, { ok: true, syncedAt: new Date().toISOString(), count: fakeReviews().length, rows: fakeReviews() });
   if (p === "/api/notify") return send(res, 200, { ok: false });
-  if (p === "/api/archerbot") { await new Promise((r) => setTimeout(r, 700)); return send(res, 200, { ok: true, tier: "mock", command: fakeBotCommand(String(body.messages?.at(-1)?.content || "")) }); }
+  if (p === "/api/archerbot") {
+    await new Promise((r) => setTimeout(r, 700));
+    if (body.mode === "search") return send(res, 200, { ok: true, results: FAKE_SOURCES });
+    if (body.mode === "answer") return send(res, 200, { ok: true, tier: "mock", answer: "Drop before classes start for a full refund [1]. By the end of Week 1 you get 90%, and by the end of Week 2 80% [1]. After Week 2 there is no refund [2]. For Term 2, classes start on 7 January 2027 [3].", cites: [1, 2, 3], sources: FAKE_SOURCES.map((s, i) => ({ n: i + 1, ...s })) });
+    return send(res, 200, { ok: true, tier: "mock", command: fakeBotCommand(String(body.messages?.at(-1)?.content || "")) });
+  }
   // MOCK_UPDATE=1 pretends a newer release is out (install is simulated, nothing is downloaded).
   if (p === "/api/update" || p === "/api/update/check") return send(res, 200, { ok: true, update: updateState });
   if (p === "/api/update/install") {

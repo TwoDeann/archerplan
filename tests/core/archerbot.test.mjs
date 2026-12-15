@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { analyzeProgress, parseRequisites, courseKind, describeDelay } from "../../src/core/progress.mjs";
-import { sanitizeCommand, buildContext, draftSchedule, findSections, localIntent, cleanReply, REFUSAL } from "../../src/core/archerbot.mjs";
+import { sanitizeCommand, buildContext, draftSchedule, findSections, localIntent, cleanReply, historyText, isOnline, REFUSAL } from "../../src/core/archerbot.mjs";
 import { remainingCurriculum } from "../../src/app/filters.mjs";
 import { buildIndex } from "../../src/core/search.mjs";
 import { findConflicts } from "../../src/core/schedule.mjs";
@@ -143,7 +143,7 @@ const deps = (extra = {}) => ({
   offeringsFor: (cid) => offerings.filter((o) => o.courseCreationId === cid),
   ...extra
 });
-const spec = (o = {}) => ({ units: null, kinds: [], preferKinds: [], include: [], exclude: [], modality: null, days: [], maxDays: null, earliest: null, latest: null, openOnly: true, preferProfs: [], avoidProfs: [], ...o });
+const spec = (o = {}) => ({ units: null, kinds: [], preferKinds: [], atLeast: [], include: [], exclude: [], modality: null, preferModality: null, days: [], maxDays: null, earliest: null, latest: null, timeScope: "all", openOnly: true, preferProfs: [], avoidProfs: [], ...o });
 
 test("archerbot: drafts never include courses whose prerequisites aren't met", () => {
   const d = draftSchedule(spec({ units: 21 }), deps());
@@ -185,4 +185,44 @@ test("archerbot: section finder filters by kind, modality and open slots", () =>
   for (const r of res.results) for (const o of r.offerings) assert.equal(o.modality, "Online");
   const locked = findSections({ codes: [], kinds: [], scope: "mine", modality: null, days: [], earliest: null, latest: null, openOnly: false, professor: "" }, { index, remaining });
   assert.ok(!locked.results.some((r) => r.course.code === "STALGCM"), "locked courses are left out of 'what can I take'");
+});
+
+
+test("archerbot: 'as much online as possible, at least 2 majors, 9–3 only if on-site'", () => {
+  const cmd = sanitizeCommand({
+    intent: "build_schedule", reply: "",
+    schedule: { prefer_modality: "online", at_least: [{ kind: "major", count: 2 }, { kind: "major", count: 5 }, { kind: "boss", count: 1 }], earliest: "09:00", latest: "15:00", time_scope: "onsite" }
+  });
+  assert.equal(cmd.schedule.modality, null, "a preference is not a requirement");
+  assert.equal(cmd.schedule.preferModality, "online");
+  assert.deepEqual(cmd.schedule.atLeast, [{ kind: "major", count: 2 }]);
+  assert.equal(cmd.schedule.timeScope, "onsite");
+  const d = draftSchedule(cmd.schedule, deps());
+  const best = d.options[0].offerings;
+  const majors = best.filter((o) => !/^(GE|LC)/.test(o.code));
+  assert.ok(majors.length >= 2, `only ${majors.length} majors: ${best.map((o) => o.code)}`);
+  for (const o of best) {
+    for (const m of o.meetings.filter((x) => !x.online)) assert.ok(m.start >= "09:00" && m.end <= "15:00", `${o.code} ${o.section} on-site outside 9–3`);
+  }
+  // CCPROG3 S12 is online at 7:30: allowed because the window only applies on-site; and preferred over on-site S11.
+  const ccprog3 = best.find((o) => o.code === "CCPROG3");
+  if (ccprog3) assert.equal(ccprog3.section, "S12");
+  assert.ok(d.trace.some((t) => /^Majors: picked/.test(t)), d.trace.join("\n"));
+});
+
+test("archerbot: unmet minimums are explained with reasons", () => {
+  const d = draftSchedule(spec({ modality: "online", atLeast: [{ kind: "major", count: 5 }] }), deps());
+  const note = d.notes.find((n) => /of the 5 majors/.test(n));
+  assert.ok(note, d.notes.join(" | "));
+  assert.match(d.trace.join(" "), /STALGCM \(needs CSMATH1\)/);
+  assert.match(d.trace.join(" "), /CSARCH1 \(no fully online section\)/);
+});
+
+test("archerbot: research queries are cleaned; assistant history carries what was drafted", () => {
+  const cmd = sanitizeCommand({ intent: "research", reply: "Looking it up.", queries: ["drop refund <script>", "x", 42, "leave of absence", "a", "b c d"] });
+  assert.deepEqual(cmd.queries, ["drop refund script", "leave of absence", "b c d"]);
+  assert.equal(sanitizeCommand({ intent: "research", reply: "hm", queries: [] }).intent, "answer");
+  const text = historyText({ text: "Here's a 12-unit draft.", card: { type: "draft", courses: [{ code: "GEETHIC", kind: "ge", online: true }, { code: "CCPROG3", kind: "major" }], notes: ["Only 1 of the 2 majors you asked for fit."] } });
+  assert.match(text, /GEETHIC \(ge, online\), CCPROG3 \(major\)/);
+  assert.match(text, /Only 1 of the 2 majors/);
 });

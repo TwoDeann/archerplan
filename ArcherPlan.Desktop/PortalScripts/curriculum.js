@@ -26,7 +26,10 @@ for (const [key, category] of groups) for (const item of (data[key] || [])) {
       }
     }
   }
-  courses.push({ code: AP.text(item.COURSE_CODE), name: AP.text(item.COURSE_NAME), category, credits: Number(item.CREDITS || 0), status, eligible: status === "failed" || status === "not-taken", grade: String(item.GRADE_NAME ?? ""), trimester: String(item.SEMESTER_NAME || ""), prerequisites, prerequisiteText, requisites });
+  // The portal's own course type (major / GE / elective ...), if this record has one.
+  const groupKey = Object.keys(item).find((k) => /(COURSE|SUBJECT)_?(TYPE|CATEGORY|GROUP|CLASS)(_NAME|_DESC)?$|^(CATEGORY|GROUP)_?(NAME|DESC)$/i.test(k) && typeof item[k] === "string" && item[k].length < 60);
+  const group = groupKey ? AP.text(item[groupKey]) : "";
+  courses.push({ code: AP.text(item.COURSE_CODE), name: AP.text(item.COURSE_NAME), category, group, credits: Number(item.CREDITS || 0), status, eligible: status === "failed" || status === "not-taken", grade: String(item.GRADE_NAME ?? ""), trimester: String(item.SEMESTER_NAME || ""), prerequisites, prerequisiteText, requisites });
 }
 const currentTermUnits = courses.filter((item) => item.status === "registered").reduce((sum, item) => sum + Number(item.credits || 0), 0);
 const completedTerms = new Set(courses.filter((item) => item.status === "passed" && item.trimester).map((item) => item.trimester)).size;

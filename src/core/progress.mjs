@@ -12,15 +12,19 @@ const NOT_CODES = new Set(["PREREQ", "PREREQS", "COREQ", "COREQS", "REQUISITE", 
 /** "major" | "ge" | "lc" | "elective" | "pe" | "nstp" */
 export function courseKind(course) {
   const code = norm(course?.code);
-  if (code.startsWith("NSTP")) return "nstp";
-  if (/^(PE|GEPE|GEFTWEL|GESPORT|GEDANCE|GETRACK|GEOUTDR|GEPHYED)/.test(code)) return "pe";
+  const group = String(course?.group || "").toLowerCase(); // the portal's own course type, when it sends one
+  if (code.startsWith("NSTP") || /\bnstp\b|national service/.test(group)) return "nstp";
+  if (/^(PE|GEPE|GEFTWEL|GESPORT|GEDANCE|GETRACK|GEOUTDR|GEPHYED|PATHFIT)/.test(code) || /physical ed|\bpe\b|pathfit/.test(group)) return "pe";
+  if (/general ed|\bge\b/.test(group)) return "ge";
+  if (/lasallian|\blc\b/.test(group)) return "lc";
+  if (/elective/.test(group) || course?.category === "elective" || course?.category === "global-elective") return "elective";
   if (code.startsWith("GE")) return "ge";
   if (/^(LC|LAS)/.test(code)) return "lc";
-  if (course?.category === "elective" || course?.category === "global-elective") return "elective";
+  if (/^SAS\d/.test(code) || course?.category === "additional") return "other";
   return "major";
 }
 
-export const KIND_LABEL = { major: "Major", ge: "GE", lc: "Lasallian core", elective: "Elective", pe: "PE", nstp: "NSTP" };
+export const KIND_LABEL = { major: "Major", ge: "GE", lc: "Lasallian core", elective: "Elective", pe: "PE", nstp: "NSTP", other: "Other" };
 
 function typeOf(text) {
   if (/\bco[\s-]?req|\(c\)|\bc\s*[:=-]|coreq/i.test(text)) return "C";

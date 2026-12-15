@@ -773,7 +773,54 @@ button.log-row:hover { background: var(--fill); }
 .bot-send:hover { background: var(--accent-hover); }
 .bot-send:disabled { background: var(--fill-2); color: var(--text-3); }
 .bot-send .icon { width: 16px; height: 16px; stroke-width: 2.2; }
-@media (max-width: 900px) { .bot-rows .bot-row { grid-template-columns: 8px 70px 36px minmax(0, 1fr) 58px; } .bot-rows .bot-row .who { display: none; } .bot-course .bot-row { grid-template-columns: 36px minmax(0, 1fr) 54px 54px 24px; } .bot-course .bot-row .who { display: none; } }
+.bot-input textarea:focus, .bot-input textarea:focus-visible { outline: none; box-shadow: none; }
+.badge .icon { width: 11px; height: 11px; }
+.badge.hybrid { background: oklch(0.6 0.1 250 / 0.08); color: var(--online); }
+.online-text { color: var(--online); }
+
+/* ArcherBot: two-line course rows */
+.bot-row2 { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 8px 2px; border-top: 1px solid var(--line-soft); }
+.bot-row2 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--edge); align-self: start; margin-top: 6px; }
+.r-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.r-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.r-top .code { font-size: 13px; font-weight: 650; flex: none; }
+.r-top .name { font-size: 12.5px; color: var(--text-2); min-width: 0; }
+.r-sub { display: flex; gap: 10px; font-size: 12px; color: var(--text-2); min-width: 0; white-space: nowrap; }
+.r-sub .sec { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.r-sub .who { min-width: 0; color: var(--text-3); }
+.r-tags { display: flex; gap: 4px; align-items: center; justify-content: flex-end; flex-wrap: wrap; max-width: 220px; }
+.mw-legend { display: flex; align-items: center; gap: 12px; margin-top: -4px; font-size: 11px; color: var(--text-3); }
+.mw-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.mw-legend .sw { width: 12px; height: 8px; border-radius: 2px; background: var(--c1-bg); box-shadow: inset 2px 0 0 var(--c1-edge); }
+.mw-legend .sw.online { background: repeating-linear-gradient(135deg, var(--c1-bg) 0 3px, transparent 3px 5px); }
+.mw-legend .sw.muted { background: var(--fill-2); box-shadow: none; }
+.bot-course-head .badge { flex: none; }
+
+/* ArcherBot: thinking + sources */
+.think { margin-bottom: 8px; }
+.think-head { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 9px 0 8px; margin-left: -8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); font-size: 12.5px; font-weight: 520; }
+button.think-head:hover { background: var(--fill); color: var(--text-2); }
+.think-chev { width: 13px; height: 13px; transition: transform var(--t); }
+.think.open .think-chev { transform: rotate(180deg); }
+.think-sources { display: inline-flex; align-items: center; gap: 5px; padding-left: 8px; border-left: 1px solid var(--line); }
+.think-spin { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: typing-fade 1.1s ease-in-out infinite; }
+.shimmer { background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 35%, var(--text) 50%, var(--text-3) 65%, var(--text-3) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.8s linear infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.think-steps { list-style: none; margin: 4px 0 2px; padding: 0; display: flex; flex-direction: column; }
+.think-steps li { position: relative; display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; padding: 3px 0 7px; font-size: 12.5px; line-height: 1.5; color: var(--text-2); }
+.think-steps li::before { content: ""; position: absolute; left: 3.5px; top: 14px; bottom: -3px; width: 1px; background: var(--line); }
+.think-steps li:last-child::before { display: none; }
+.think-dot { width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--fill-2); box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.think.live .think-steps li:last-child .think-dot { background: var(--accent); box-shadow: none; }
+.src-row, .src-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.src-list { margin-top: 10px; }
+.src-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; height: 26px; padding: 0 10px 0 5px; border: 0; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-control); color: var(--text); font-size: 12px; font-weight: 520; transition: background var(--t-fast); }
+.src-chip:hover { background: var(--btn-hover); }
+.src-chip .badge { height: 16px; font-size: 10px; }
+.src-ico { width: 16px; height: 16px; border-radius: 50%; object-fit: contain; background: #fff; flex: none; }
+.cite { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; margin: 0 1px; border: 0; border-radius: 999px; background: var(--fill-2); color: var(--text-2); font-size: 10.5px; font-weight: 650; vertical-align: 1.5px; line-height: 1; }
+.cite:hover { background: var(--accent); color: var(--on-accent); }
+@media (max-width: 900px) { .r-sub .who { display: none; } .bot-course .bot-row { grid-template-columns: 36px minmax(0, 1fr) 54px 54px 24px; } .bot-course .bot-row .who { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   :root[data-motion="system"] *, :root[data-motion="system"] *::before, :root[data-motion="system"] *::after { animation-duration: 140ms !important; animation-iteration-count: 1 !important; transition-duration: 120ms !important; }
@@ -824,5 +871,7 @@ button.log-row:hover { background: var(--fill); }
 }
 @media (prefers-reduced-motion: reduce) {
   :root[data-motion="system"] .typing i { animation: typing-fade 1.2s ease-in-out infinite !important; }
+  :root[data-motion="system"] .think-spin { animation: typing-fade 1.1s ease-in-out infinite !important; }
+  :root[data-motion="system"] .shimmer { animation: none !important; background: none; color: var(--text-2); }
   :root[data-motion="system"] .bot-scroll { scroll-behavior: auto; }
 }

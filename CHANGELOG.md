@@ -1,3 +1,11 @@
+## 1.2.1 — ArcherBot understands you better, shows its work, and looks things up
+
+- **Smarter requests.** "As much online as possible" is now a preference instead of a hard rule, "at least 2 majors" is honoured first, and time limits can apply to on-site classes only ("no classes before 9 or after 3 if it's on-site"). When something can't be met, ArcherBot says exactly why (e.g. "CSARCH2: no online section, and no on-site section 9am–3pm", "STDISCM: needs CSALGCM").
+- **Shows its work.** Longer requests show live progress, then a "Worked for 2s" line you can open to see each step: what it checked, what it picked and what it left out.
+- **Looks things up.** Questions about dates, deadlines, dropping, refunds, leave of absence, fees and procedures are answered from official DLSU pages, with numbered citations and the sources you can open. Older pages are marked.
+- **Clearer drafts.** Every course shows its name, whether it's a Major, GE or Lasallian core, and whether it's Online, Hybrid or On-site; the week view has a legend. Follow-ups like "none of those are majors" now know what was drafted.
+- Fixed the double focus outline on the message box. Course types are read from the portal when it sends them.
+
 ## 1.2.0 — ArcherBot, prerequisite-aware progress, share plans, in-app updates
 
 - **ArcherBot.** A schedule assistant in the sidebar. Ask for a whole schedule ("full online", "21 units, mostly majors", "majors I haven't taken, Mon–Fri 9 to 4"), for sections ("any fully online GEs with slots?"), or "how delayed am I?". Drafts are built by ArcherPlan itself from your curriculum and the live catalog (prerequisites met, no clashes, your saved classes kept) and are added as a **new plan**; your existing plans are never changed. It only answers DLSU schedule and planning questions.
