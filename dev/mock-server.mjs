@@ -38,10 +38,43 @@ function catalogFor(term) {
   if (!catalogs.has(term)) catalogs.set(term, synthCatalog({ termId: term, seed: Number(term) || 7, courses: 900 }));
   return catalogs.get(term);
 }
+const enlistedByTerm = new Map();
 function savedFor(term) {
-  const c = catalogFor(term);
-  const o = c.offerings.find((x) => x.code.startsWith("NSTP")) || c.offerings[3];
-  return [o];
+  if (!enlistedByTerm.has(term)) {
+    const c = catalogFor(term);
+    const nstp = c.offerings.find((x) => x.code.startsWith("NSTP")) || c.offerings[3];
+    const more = c.offerings.filter((x) => /^(CCPROG|GEETHIC|CSMATH)/.test(x.code) && x.courseCreationId !== nstp.courseCreationId);
+    const picks = [nstp];
+    for (const o of more) if (!picks.some((p) => p.courseCreationId === o.courseCreationId || p.meetings.some((a) => o.meetings.some((b) => a.day === b.day && a.start < b.end && b.start < a.end)))) { picks.push(o); if (picks.length >= 4) break; }
+    enlistedByTerm.set(term, picks.map((o) => ({ ...o, saved: true })));
+  }
+  return enlistedByTerm.get(term);
+}
+// Save & Next on sample data: same rules as PortalScripts/enlist-save.js (reviewed list must match; only listed changes apply).
+function mockSave(term, body) {
+  const before = savedFor(term);
+  const key = (r) => `${r.courseCreationId}|${r.sectionCreationId}`;
+  if (Array.isArray(body.expect)) {
+    const a = new Set(before.map(key)), b = new Set(body.expect.map(key));
+    if (a.size !== b.size || [...a].some((k) => !b.has(k))) return { ok: false, status: "enlisted-changed", message: "Your enlisted classes changed in Archers Hub since you reviewed them. Nothing was saved.", registered: before };
+  }
+  const offerings = catalogFor(term).offerings;
+  const remove = new Set((body.remove || []).map(String));
+  const results = [];
+  let next = before.filter((r) => !remove.has(String(r.courseCreationId)));
+  for (const id of remove) { const r = before.find((x) => String(x.courseCreationId) === id); results.push({ action: "remove", code: r?.code || id, courseCreationId: id, section: r?.section || "", status: r ? "removed" : "not-enlisted", notes: [] }); }
+  for (const item of body.items || []) {
+    const o = offerings.find((x) => x.courseCreationId === String(item.courseCreationId) && x.sectionCreationId === String(item.sectionCreationId));
+    const enlisted = before.find((x) => x.courseCreationId === String(item.courseCreationId));
+    if (enlisted && !item.change) { results.push({ action: "add", code: item.code, courseCreationId: item.courseCreationId, section: enlisted.section, status: "already-enlisted", notes: [] }); continue; }
+    if (!o || o.slots <= 0) { results.push({ action: item.change ? "change" : "add", code: item.code, courseCreationId: item.courseCreationId, section: item.section, status: "no-section-available", notes: [`${item.section} is full`] }); continue; }
+    next = [...next.filter((x) => x.courseCreationId !== o.courseCreationId), { ...o, saved: true }];
+    results.push({ action: item.change ? "change" : "add", code: o.code, courseCreationId: o.courseCreationId, section: o.section, sectionCreationId: o.sectionCreationId, status: "saved", notes: [] });
+  }
+  const failed = results.filter((r) => !["saved", "removed", "already-enlisted"].includes(r.status));
+  if (failed.length && (remove.size || (body.items || []).some((i) => i.change))) return { ok: false, status: "selection-failed", message: `${failed.map((r) => r.code).join(", ")} couldn't be selected, so nothing was saved (your other changes depend on it).`, results, registered: before };
+  enlistedByTerm.set(term, next);
+  return { ok: true, status: "saved", message: "Saved with Save & Next (sample data).", results, registered: next, verify: { ok: true, missing: [], notRemoved: [], notAdded: [] }, path: "page", elapsedMs: 1240 };
 }
 function curriculum() {
   const c = catalogFor("156");
@@ -206,7 +239,8 @@ async function api(req, res, url, body) {
   if (p === "/api/enlistment/preview") return send(res, 200, { ok: true, termId: term, keep: savedFor(term), add: body.items || [], warnings: [], path: "page" });
   if (p === "/api/enlistment/save") {
     if (windowState() !== "open") return send(res, 200, { ok: false, status: "window-closed", message: "Archers Hub has not opened enlistment for you yet." });
-    return send(res, 200, { ok: true, status: "saved", message: "Saved with Save & Next (sample data).", results: (body.items || []).map((i) => ({ code: i.code, section: i.section, status: "saved" })), path: "page", elapsedMs: 940 });
+    await new Promise((r) => setTimeout(r, 900));
+    return send(res, 200, mockSave(term, body));
   }
   if (p === "/api/enlistment/auto") { const job = jobs.get(term); return send(res, 200, { ok: true, armed: !!job && !["done", "failed", "disarmed"].includes(job.phase), job: job ? jobSnapshot(job) : null }); }
   if (p === "/api/enlistment/auto/arm") { const job = { termId: term, items: body.items || [], opensAt: body.opensAt || opens.toISOString(), phase: "armed", message: "Armed. ArcherPlan will save the moment your window opens.", attempts: 0, startedAt: new Date().toISOString() }; jobs.set(term, job); setTimeout(() => runJob(job), 400); return send(res, 200, { ok: true, job: jobSnapshot(job) }); }

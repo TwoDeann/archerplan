@@ -130,16 +130,23 @@ internal sealed class EnlistmentService : IEnlistmentService
         finally { _saveGate.Release(); }
     }
 
-    public async Task<JsonElement> SaveAsync(string termId, IReadOnlyList<PlanItem> items, CancellationToken ct = default)
+    public async Task<JsonElement> SaveAsync(string termId, IReadOnlyList<PlanItem> items, EnlistChange? change = null, CancellationToken ct = default)
     {
-        if (items.Count == 0) return Problem("empty-plan", "The plan has no classes to save.");
+        var removing = change?.Remove.Count ?? 0;
+        if (items.Count == 0 && removing == 0) return Problem("empty-plan", "Nothing to change.");
+        // Removing or re-sectioning an enlisted class needs the list the student reviewed.
+        if ((removing > 0 || items.Any(i => i.Change)) && change?.Expect.ValueKind != JsonValueKind.Array)
+            return Problem("review-required", "Review your enlisted classes before changing them.");
         await _saveGate.WaitAsync(ct);
-        try { return await SaveCoreAsync(termId, items, "manual"); }
+        try { return await SaveCoreAsync(termId, items, "manual", change); }
         finally { _saveGate.Release(); }
     }
 
-    private async Task<JsonElement> SaveCoreAsync(string termId, IReadOnlyList<PlanItem> items, string reason)
+    private async Task<JsonElement> SaveCoreAsync(string termId, IReadOnlyList<PlanItem> items, string reason, EnlistChange? change = null)
     {
+        // Auto-enlist runs unattended: it may only add classes.
+        var addOnly = reason == "auto";
+        if (addOnly) items = items.Select(i => i with { Change = false }).ToList();
         var watch = Stopwatch.StartNew();
         var skip = new List<string>();
         JsonElement result = default;
@@ -148,7 +155,12 @@ internal sealed class EnlistmentService : IEnlistmentService
             // A page loaded before the window opened keeps its closed state, so
             // every attempt starts from a fresh load of the enlistment page.
             await _portal.GoToAsync(PortalConnector.EnlistmentUrl, forceReload: true);
-            result = await _portal.RunTaskAsync("enlist-save", new { termId, items = ToArgs(items), skip, allowPartial = true }, 90000);
+            result = await _portal.RunTaskAsync("enlist-save", new
+            {
+                termId, items = ToArgs(items), skip, allowPartial = true, addOnly,
+                remove = addOnly ? Array.Empty<string>() : change?.Remove.ToArray() ?? Array.Empty<string>(),
+                expect = !addOnly && change?.Expect.ValueKind == JsonValueKind.Array ? change.Expect : (JsonElement?)null
+            }, 90000);
             var status = TermService.Str(result, "status");
             Log($"Save & Next attempt {attempt}: {status} ({watch.ElapsedMilliseconds} ms)");
             if (status == "saved") break;
@@ -165,15 +177,20 @@ internal sealed class EnlistmentService : IEnlistmentService
                 if (items.Any(i => i.Backups.Count > 0)) continue;
                 break;
             }
-            if (status is "page-not-ready" or "step2-unavailable" or "save-timeout" or "script-failed" or "request-timeout") continue;
+            // Retry only when nothing could have reached Archers Hub. A timeout after the
+            // request was sent is safe to retry too: the next attempt re-reads the enlisted
+            // list, and with a reviewed list any difference stops it ("enlisted-changed").
+            if (status is "page-not-ready" or "step2-unavailable" or "save-timeout" or "script-failed" or "request-timeout" or "enlisted-unknown") continue;
             break;
         }
         var ok = result.TryGetProperty("ok", out var okNode) && okNode.ValueKind == JsonValueKind.True;
-        if (ok)
+        var status2 = TermService.Str(result, "status");
+        if (ok || status2 is "enlisted-changed" or "blocked-unsafe")
         {
             _lastProbe = null;
             _ = Task.Run(async () => { try { var saved = await GetSavedAsync(termId); Raise("enlistment-saved", saved); } catch { } });
         }
+        if (status2 == "blocked-unsafe") Log("ArcherPlan stopped a save that would have changed classes you didn't confirm.", "error");
         return Merge(result, new Dictionary<string, object?> { ["totalElapsedMs"] = watch.ElapsedMilliseconds, ["path"] = "page", ["reason"] = reason });
     }
 
@@ -212,7 +229,7 @@ internal sealed class EnlistmentService : IEnlistmentService
         if (_jobs.TryRemove(JobKey(termId), out var previous)) previous.Cancel.Cancel();
         var job = new AutoJob
         {
-            ProfileKey = _portal.ProfileName, TermId = termId, Items = items.ToList(), OpensAt = opensAt, ClosesAt = closesAt, Phase = "armed",
+            ProfileKey = _portal.ProfileName, TermId = termId, Items = items.Select(i => i with { Change = false }).ToList(), OpensAt = opensAt, ClosesAt = closesAt, Phase = "armed",
             Message = opensAt is null ? "Watching Archers Hub for your enlistment window." : "Armed. ArcherPlan starts checking just before the window opens."
         };
         _jobs[JobKey(termId)] = job;
@@ -459,7 +476,8 @@ internal sealed class EnlistmentService : IEnlistmentService
             var backups = new List<BackupSection>();
             if (item.TryGetProperty("backups", out var b) && b.ValueKind == JsonValueKind.Array)
                 foreach (var backup in b.EnumerateArray()) backups.Add(new BackupSection(TermService.Str(backup, "sectionCreationId"), TermService.Str(backup, "section")));
-            var plan = new PlanItem(TermService.Str(item, "courseCreationId"), TermService.Str(item, "sectionCreationId"), TermService.Str(item, "code"), TermService.Str(item, "section"), backups);
+            var change = item.TryGetProperty("change", out var c) && c.ValueKind == JsonValueKind.True;
+            var plan = new PlanItem(TermService.Str(item, "courseCreationId"), TermService.Str(item, "sectionCreationId"), TermService.Str(item, "code"), TermService.Str(item, "section"), backups, change);
             if (plan.CourseCreationId.Length > 0 && (plan.SectionCreationId.Length > 0 || plan.Section.Length > 0)) list.Add(plan);
         }
         return list;
@@ -471,6 +489,7 @@ internal sealed class EnlistmentService : IEnlistmentService
         sectionCreationId = i.SectionCreationId,
         code = i.Code,
         section = i.Section,
+        change = i.Change,
         backups = i.Backups.Select(b => new { sectionCreationId = b.SectionCreationId, section = b.Section })
     }).ToArray();
 

@@ -8,6 +8,7 @@ import { createPlan, resolvePlan, toEnlistItems, validatePlan, createHistory } f
 import { snapshot, diffSnapshots, describeChange, discordPayload, refreshScope, isImportant } from "../core/watch.mjs";
 import { buildRatings } from "../core/ratings.mjs";
 import { analyzeProgress } from "../core/progress.mjs";
+import { normalizeChanges, stageAdd as stageAddTo, unstageAdd as unstageAddFrom, stageRemove as stageRemoveIn, unstageRemove as unstageRemoveIn, sameEnlisted, diffEnlisted, buildChangeSet, toRequest, describeResult } from "../core/enlisted.mjs";
 import { remainingCurriculum, resolveFilters } from "./filters.mjs";
 import { postWindow } from "./frame.mjs";
 import { toast, confirmDialog } from "../ui/dom.mjs";
@@ -67,9 +68,10 @@ let state = {
   saved: emptySaved(),
   window: emptyWindow(),
   auto: { armed: false, job: null, loaded: false },
+  enlistBusy: false,
   curriculum: { loading: false, data: null, error: "" },
   log: [],
-  view: typeof location !== "undefined" && ["plan", "enlist", "courses", "watch", "progress", "bot", "settings"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "plan",
+  view: typeof location !== "undefined" && ["plan", "enlisted", "enlist", "courses", "watch", "progress", "bot", "settings"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "plan",
   selectedCourseId: "",
   hoverOfferingId: "",
   settleId: "",
@@ -152,7 +154,7 @@ export async function start() {
   });
   events.on("window", (data) => { if (String(data.termId || state.termId) === String(state.termId)) setState({ window: { ...state.window, ...data, loaded: true } }); });
   events.on("auto-enlist", (job) => onAutoJob(job));
-  events.on("enlistment-saved", (data) => { if (!data.termId || String(data.termId) === String(state.termId)) setState({ saved: { items: data.items || [], authoritative: true, checkedAt: data.checkedAt || new Date().toISOString(), loaded: true, loading: false, error: "" } }); });
+  events.on("enlistment-saved", (data) => { if (data.ok !== false && (!data.termId || String(data.termId) === String(state.termId))) applySaved({ items: data.items || [], authoritative: data.authoritative !== false, checkedAt: data.checkedAt }); });
   events.on("log", (entry) => setState((s) => ({ log: [{ level: entry.level || "info", message: entry.message, at: entry.at || new Date().toISOString() }, ...s.log].slice(0, 120) })));
   storage.subscribe((event) => {
     if (event.type === "quota") toast({ title: "Couldn't save your plan", message: "Browser storage is full. Export your plan from Settings to keep a copy.", tone: "error" });
@@ -236,7 +238,13 @@ async function enterTerm(termId) {
   loadCurriculum();
   scheduleWatchChecks();
   clearInterval(windowTimer);
-  windowTimer = setInterval(() => { if (state.phase === "ready" && document.visibilityState === "visible") loadWindow(state.termId, { quiet: true }); }, 60000);
+  // Every minute while visible: the window state, and while enlistment is open the
+  // enlisted list too (so changes made in Archers Hub show up here).
+  windowTimer = setInterval(() => {
+    if (state.phase !== "ready" || document.visibilityState !== "visible") return;
+    loadWindow(state.termId, { quiet: true });
+    if (state.window.state === "open" && state.session.connected && !applying) loadSaved(state.termId);
+  }, 60000);
 }
 
 // ----------------------------------------------------------------- catalog
@@ -329,8 +337,108 @@ export async function loadSaved(termId = state.termId) {
   setState((s) => ({ saved: { ...s.saved, loading: true } }));
   const res = await api.saved(termId);
   if (String(state.termId) !== String(termId)) return;
-  if (res.ok) setState({ saved: { items: res.items || [], authoritative: !!res.authoritative, checkedAt: res.checkedAt || new Date().toISOString(), loaded: true, loading: false, error: "" } });
+  if (res.ok) applySaved(res);
   else setState((s) => ({ saved: { ...s.saved, loaded: true, loading: false, error: res.message || "" } }));
+}
+
+// The enlisted list from Archers Hub. Authoritative reads are cached per term so
+// the Enlisted tab can show the last known list when enlistment is closed, and
+// compared with the previous read so changes made outside ArcherPlan (or a
+// dissolved section) are reported.
+let ownSaveAt = 0;
+function applySaved(res) {
+  const items = res.items || [];
+  const authoritative = !!res.authoritative;
+  const checkedAt = res.checkedAt || new Date().toISOString();
+  const previous = state.saved.authoritative ? state.saved.items : state.termState?.enlisted?.items;
+  setState({ saved: { items, authoritative, checkedAt, loaded: true, loading: false, error: "" } });
+  if (!authoritative) return;
+  const cached = state.termState?.enlisted;
+  if (!cached || !sameEnlisted(cached.items || [], items) || Date.now() - Date.parse(cached.checkedAt || 0) > 10 * 60000) {
+    mutateTerm((ts) => ({ ...ts, enlisted: { items, checkedAt } }), { record: false });
+  }
+  if (previous && Date.now() - ownSaveAt > 120000) {
+    const d = diffEnlisted(previous, items);
+    if (d.any) {
+      const parts = [...d.gone.map((r) => `${r.code} ${r.section} is no longer enlisted`), ...d.moved.map((m) => `${m.to.code} moved to ${m.to.section}`), ...d.added.map((r) => `${r.code} ${r.section} was added`)];
+      const message = parts.slice(0, 3).join(" · ");
+      toast({ title: "Your enlisted classes changed in Archers Hub", message, tone: d.gone.length ? "warn" : "info", timeout: 0, action: { label: "View", run: () => navigate("enlisted") } });
+      api.notify("Enlisted classes changed", message);
+      addLog(d.gone.length ? "warn" : "info", `Archers Hub: ${message}`);
+    }
+  }
+}
+
+/** What's enlisted: live from Archers Hub while enlistment is open, else the last list seen. */
+export function enlistedView(s = state) {
+  if (s.saved.authoritative) return { items: s.saved.items || [], live: true, checkedAt: s.saved.checkedAt, loading: s.saved.loading };
+  const cached = s.termState?.enlisted;
+  return { items: cached?.items || [], live: false, checkedAt: cached?.checkedAt || "", cached: !!cached, loading: s.saved.loading, error: s.saved.error };
+}
+
+// ---------------------------------------------------- staged enlisted changes
+export const pendingChanges = (s = state) => normalizeChanges(s.termState?.changes);
+const setChanges = (fn) => mutateTerm((ts) => ({ ...ts, changes: fn(normalizeChanges(ts.changes)) }), { record: false });
+export const stageAdd = (offering, opts) => setChanges((c) => stageAddTo(c, offering, opts));
+export const unstageAdd = (courseId) => setChanges((c) => unstageAddFrom(c, courseId));
+export const stageRemove = (courseId) => setChanges((c) => stageRemoveIn(c, courseId));
+export const unstageRemove = (courseId) => setChanges((c) => unstageRemoveIn(c, courseId));
+export const clearChanges = () => setChanges(() => ({ add: [], remove: [] }));
+
+/** Live offering for a staged/planned item (falls back to the section label). */
+export function offeringFor(item, s = state) {
+  const id = `${item.courseCreationId}-${item.sectionCreationId}`;
+  return s.catalog.byId.get(id) || (s.catalog.byCourse.get(String(item.courseCreationId)) || []).find((o) => String(o.section).toUpperCase() === String(item.section).toUpperCase()) || null;
+}
+export function changeSet(s = state, changes = pendingChanges(s)) {
+  return buildChangeSet(enlistedView(s).items, changes, (item) => offeringFor(item, s));
+}
+
+let applying = false;
+/**
+ * Sends a confirmed change set to Archers Hub. Only call after the student
+ * confirmed it. Successful parts are cleared from the staged changes; failed
+ * ones stay staged.
+ */
+export async function applyChanges(set, { fromStaged = true } = {}) {
+  if (applying) return { ok: false, status: "busy", message: "A save is already running." };
+  const view = enlistedView();
+  if (!view.live) return { ok: false, status: "not-live", message: "Enlistment isn't open, so ArcherPlan can't read your enlisted classes yet." };
+  applying = true;
+  setState({ enlistBusy: true });
+  const request = toRequest(set, view.items);
+  const termId = state.termId;
+  addLog("info", `Saving changes: ${[...set.add.map((x) => `+${x.item.code}`), ...set.change.map((x) => `${x.item.code} → ${x.item.section}`), ...set.remove.map((r) => `−${r.code}`)].join(", ")}`);
+  let res;
+  try {
+    ownSaveAt = Date.now();
+    res = await api.save(termId, request.items, { remove: request.remove, expect: request.expect });
+  } finally {
+    applying = false;
+    setState({ enlistBusy: false });
+  }
+  if (String(state.termId) !== String(termId)) return res;
+  const summary = describeResult(res);
+  if (Array.isArray(res.registered)) applySaved({ items: res.registered, authoritative: true, checkedAt: new Date().toISOString() });
+  else loadSaved(termId);
+  if (fromStaged) {
+    const doneIds = new Set([...summary.added, ...summary.changed, ...summary.removed].map((r) => String(r.courseCreationId)));
+    if (res.ok && res.status === "nothing-to-change") for (const r of res.results || []) if (r.status === "already-enlisted") doneIds.add(String(r.courseCreationId));
+    if (doneIds.size) setChanges((c) => ({ add: c.add.filter((i) => !doneIds.has(String(i.courseCreationId))), remove: c.remove.filter((id) => !doneIds.has(id)) }));
+  }
+  if (res.ok) {
+    addLog("success", res.message || "Archers Hub updated.");
+    if (summary.lost.length) {
+      const message = `${summary.lost.join(", ")} ${summary.lost.length === 1 ? "isn't" : "aren't"} enlisted anymore. Check Archers Hub now.`;
+      toast({ title: "Check your enlisted classes", message, tone: "error", timeout: 0, action: { label: "Open Archers Hub", run: () => api.openPortal("enlistment") } });
+      api.notify("Check your enlisted classes", message);
+      addLog("error", message);
+    }
+  } else {
+    addLog("error", res.message || res.status || "Save failed.");
+    if (res.status === "blocked-unsafe") api.notify("ArcherPlan stopped a save", res.message || "Nothing was saved.");
+  }
+  return { ...res, summary };
 }
 
 export async function loadWindow(termId = state.termId, { quiet = false } = {}) {
@@ -709,12 +817,13 @@ export async function selectAccount(profileKey) { storage.flush(); const res = a
 export async function signOut() { storage.flush(); await api.signOut(); await refreshSession(); }
 export async function forgetAccount(profileKey) { const res = await api.forgetAccount(profileKey); if (res.ok) setState((s) => ({ session: { ...s.session, profiles: res.profiles || s.session.profiles.filter((p) => p.profileKey !== profileKey) } })); }
 
-const VIEW_NAMES = ["plan", "bot", "enlist", "courses", "watch", "progress", "settings"];
+const VIEW_NAMES = ["plan", "enlisted", "enlist", "bot", "courses", "watch", "progress", "settings"];
 export function navigate(view) {
   if (!VIEW_NAMES.includes(view) || state.view === view) return;
   setState({ view });
   try { globalThis.history.replaceState(null, "", `#${view}`); } catch { }
   if (view === "progress" || view === "bot") loadCurriculum();
+  if (view === "enlisted" && !applying && !state.saved.loading && Date.now() - Date.parse(state.saved.checkedAt || 0) > 15000) loadSaved();
   if (view === "watch") markWatchesSeen();
 }
 export function initialView() {

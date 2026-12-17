@@ -55,7 +55,10 @@ test("Save & Next codes map to clear statuses", () => {
 
 // ------------------------------------------------------------- fake portal page
 
-function fakeEnlistmentPage({ open = true, term = "160", rows, finalConfirmBug = false, serverReply = "1" }) {
+function fakeEnlistmentPage({ open = true, term = "160", rows, finalConfirmBug = false, serverReply = "1", registered, dropdownFails = false }) {
+  // What Archers Hub has saved (GetAllDropDown RegisteredCourses). Defaults to the pre-checked rows.
+  let enlisted = (registered || rows.filter((r) => r.checked).map((r) => ({ id: r.id, code: r.code, sectionId: r.selected, section: (r.sections.find((s) => s.id === r.selected) || {}).label?.split(" ")[0] || "" })))
+    .map((r) => ({ COURSE_CREATION_ID: r.id, COURSE_CODE: r.code, SECTION_CREATION_ID: r.sectionId, SECTION_NAME: r.section, CREDITS: 3, OVERALL_SCHEDULE: "[MONDAY - 9:15 AM - 10:45 AM : Room - GK304]" }));
   const rowHtml = rows.map((row, index) => `
     <tr>
       <td><input type="checkbox" id="chkCourseOfferChlId${index}" ${row.checked ? "checked" : ""} ${row.locked ? "disabled" : ""}></td>
@@ -80,7 +83,17 @@ function fakeEnlistmentPage({ open = true, term = "160", rows, finalConfirmBug =
   $.ajax = function (options) {
     const body = typeof options.data === "string" ? JSON.parse(options.data) : options.data;
     sent.push({ url: options.url, body });
+    if (serverReply === "1" && Array.isArray(body.CourseSelectionList)) {
+      // Save & Next replaces the enlisted list with what was sent.
+      const label = (id, sid) => { const row = rows.find((r) => r.id === id); const s = row?.sections.find((x) => x.id === sid); return { code: row?.code || id, section: s ? s.label.split(" ")[0] : "" }; };
+      enlisted = body.CourseSelectionList.map((x) => ({ COURSE_CREATION_ID: x.COURSE_CREATION_ID, SECTION_CREATION_ID: x.SECTION_CREATION_ID, COURSE_CODE: label(x.COURSE_CREATION_ID, x.SECTION_CREATION_ID).code, SECTION_NAME: label(x.COURSE_CREATION_ID, x.SECTION_CREATION_ID).section, CREDITS: 3, OVERALL_SCHEDULE: "" }));
+    }
     return $.Deferred().resolve(serverReply).promise();
+  };
+  window.fetch = async (url) => {
+    if (dropdownFails) throw new Error("network down");
+    const data = { EnlistmentRuleConfiguration: open ? [{ ACADEMIC_SESSION_ID: term }] : [], StudentCurrentDetail: [{ ACADEMIC_SESSION_ID: term }], RegisteredCourses: enlisted };
+    return { status: 200, ok: true, url: String(url), headers: { get: () => "" }, text: async () => JSON.stringify(data) };
   };
   // Archers Hub's own Save & Next handler (simplified from Enlistment_V2.js ~2094):
   // every checked row goes into CourseSelectionList.
@@ -95,7 +108,7 @@ function fakeEnlistmentPage({ open = true, term = "160", rows, finalConfirmBug =
   $("#btnConfirmEnlistment").on("click", () => {
     $.ajax({ url: "/Enlistment_V2/SaveEnlistmentData/", type: "POST", data: JSON.stringify({ IS_FINAL_CONFIRM: 1, CourseSelectionList: [] }) });
   });
-  return { window, sent };
+  return { window, sent, enlisted: () => enlisted };
 }
 
 async function runSave(page, args) {
@@ -156,4 +169,93 @@ test("portal rejections come back as readable statuses", async () => {
   const result = await runSave(page, { termId: "160", items: [{ courseCreationId: "300", sectionCreationId: "701", code: "LCLSONE", section: "X21" }], stepTimeoutMs: 1500 });
   assert.equal(result.status, "over-credit-limit");
   assert.equal(result.ok, false);
+});
+
+
+// ------------------------------------------------------- enlisted-class safety
+const pairsOf = (page) => page.sent.at(-1).body.CourseSelectionList.map((x) => `${x.COURSE_CREATION_ID}|${x.SECTION_CREATION_ID}`).sort();
+const ccprog3 = { courseCreationId: "100", sectionCreationId: "501", code: "CCPROG3", section: "S11" };
+
+test("a confirmed change removes exactly one class and adds another; everything else stays", async () => {
+  const twoEnlisted = () => [
+    { id: "100", code: "CCPROG3", checked: true, selected: "501", sections: [{ id: "501", label: "S11 (4)" }, { id: "502", label: "S12 (9)" }] },
+    { id: "200", code: "GEMATMW", checked: true, selected: "602", sections: [{ id: "601", label: "Y02 (0)" }, { id: "602", label: "Y03 (7)" }] },
+    { id: "300", code: "LCLSONE", sections: [{ id: "701", label: "X21 (15)" }] }
+  ];
+  const page = fakeEnlistmentPage({ rows: twoEnlisted() });
+  const result = await runSave(page, {
+    termId: "160", stepTimeoutMs: 2000,
+    items: [{ courseCreationId: "300", sectionCreationId: "701", code: "LCLSONE", section: "X21", backups: [] }],
+    remove: ["200"],
+    expect: [ccprog3, { courseCreationId: "200", sectionCreationId: "602", code: "GEMATMW", section: "Y03" }]
+  });
+  assert.equal(result.status, "saved", JSON.stringify(result));
+  assert.deepEqual(pairsOf(page), ["100|501", "300|701"]);
+  assert.equal(result.results.find((r) => r.code === "GEMATMW").status, "removed");
+  assert.equal(result.results.find((r) => r.code === "LCLSONE").status, "saved");
+  assert.equal(result.verify.ok, true, JSON.stringify(result.verify));
+});
+
+test("if the page forgets to pre-select an enlisted class, ArcherPlan re-selects it instead of dropping it", async () => {
+  const rowsBug = rows();
+  rowsBug[0].checked = false; // Archers Hub's page didn't tick CCPROG3 even though it's enlisted
+  const page = fakeEnlistmentPage({ rows: rowsBug, registered: [{ id: "100", code: "CCPROG3", sectionId: "501", section: "S11" }] });
+  const result = await runSave(page, { termId: "160", stepTimeoutMs: 2000, items: [{ courseCreationId: "300", sectionCreationId: "701", code: "LCLSONE", section: "X21", backups: [] }] });
+  assert.equal(result.status, "saved", JSON.stringify(result));
+  assert.deepEqual(pairsOf(page), ["100|501", "300|701"], "CCPROG3 is still in the request");
+});
+
+test("a request that would drop an enlisted class is blocked before it leaves the page", async () => {
+  // NSTP1 is enlisted but not on Step 2 (e.g. another table the fake page doesn't submit).
+  const page = fakeEnlistmentPage({ rows: rows(), registered: [{ id: "100", code: "CCPROG3", sectionId: "501", section: "S11" }, { id: "900", code: "NSTP1", sectionId: "9001", section: "Z01" }] });
+  const result = await runSave(page, { termId: "160", stepTimeoutMs: 2000, items: [{ courseCreationId: "300", sectionCreationId: "701", code: "LCLSONE", section: "X21", backups: [] }] });
+  assert.equal(result.status, "blocked-unsafe", JSON.stringify(result));
+  assert.match(result.message, /NSTP1 would have been removed/);
+  assert.equal(page.sent.length, 0, "nothing reached Archers Hub");
+  assert.equal(page.enlisted().length, 2);
+});
+
+test("stale review, unreadable enlisted list, and auto-enlist removals all stop before saving", async () => {
+  const changed = fakeEnlistmentPage({ rows: rows() });
+  const stale = await runSave(changed, { termId: "160", stepTimeoutMs: 1500, items: [{ courseCreationId: "300", sectionCreationId: "701", code: "LCLSONE", section: "X21" }], remove: [], expect: [] });
+  assert.equal(stale.status, "enlisted-changed");
+  assert.equal(changed.sent.length, 0);
+
+  const offline = fakeEnlistmentPage({ rows: rows(), dropdownFails: true });
+  const unknown = await runSave(offline, { termId: "160", stepTimeoutMs: 1500, items: [{ courseCreationId: "300", sectionCreationId: "701", code: "LCLSONE", section: "X21" }] });
+  assert.equal(unknown.status, "enlisted-unknown");
+  assert.equal(offline.sent.length, 0);
+
+  const auto = await runSave(fakeEnlistmentPage({ rows: rows() }), { termId: "160", addOnly: true, items: [], remove: ["100"], stepTimeoutMs: 1500 });
+  assert.equal(auto.status, "blocked-unsafe");
+});
+
+test("a swap is all-or-nothing: if the new class can't be selected, the old one isn't removed", async () => {
+  const page = fakeEnlistmentPage({ rows: rows() });
+  const result = await runSave(page, {
+    termId: "160", stepTimeoutMs: 1500,
+    items: [{ courseCreationId: "999", sectionCreationId: "1", code: "NOTLISTED", section: "S01", backups: [] }],
+    remove: ["100"], expect: [ccprog3]
+  });
+  assert.equal(result.status, "selection-failed", JSON.stringify(result));
+  assert.equal(page.sent.length, 0);
+  assert.equal(page.window.document.querySelectorAll('input[type="checkbox"]')[0].checked, true, "CCPROG3 is ticked again on the page");
+});
+
+test("classes already enlisted are skipped, not re-sectioned, unless the change was confirmed", async () => {
+  const page = fakeEnlistmentPage({ rows: rows() });
+  const same = await runSave(page, { termId: "160", stepTimeoutMs: 1500, items: [{ courseCreationId: "100", sectionCreationId: "502", code: "CCPROG3", section: "S12", backups: [] }] });
+  assert.equal(same.status, "nothing-to-change");
+  assert.equal(page.sent.length, 0);
+  const change = await runSave(page, { termId: "160", stepTimeoutMs: 1500, items: [{ courseCreationId: "100", sectionCreationId: "502", code: "CCPROG3", section: "S12", backups: [], change: true }], expect: [ccprog3] });
+  assert.equal(change.status, "saved", JSON.stringify(change));
+  assert.deepEqual(pairsOf(page), ["100|502"]);
+});
+
+test("payload check flags drops, section changes, leftovers, surprises and empty lists", () => {
+  const expect = { keep: [["1", "11"], ["2", ""]], add: [["3", "33"]], remove: ["4"], forced: ["5"] };
+  assert.deepEqual(plain(AP.checkEnlistPayload([{ COURSE_CREATION_ID: "1", SECTION_CREATION_ID: "11" }, { COURSE_CREATION_ID: "2", SECTION_CREATION_ID: "x" }, { COURSE_CREATION_ID: "3", SECTION_CREATION_ID: "33" }, { COURSE_CREATION_ID: "5", SECTION_CREATION_ID: "55" }], expect)), []);
+  const kinds = (list) => plain(AP.checkEnlistPayload(list, expect).map((p) => `${p.kind}:${p.id}`).sort());
+  assert.deepEqual(kinds([{ COURSE_CREATION_ID: "1", SECTION_CREATION_ID: "12" }, { COURSE_CREATION_ID: "4", SECTION_CREATION_ID: "44" }, { COURSE_CREATION_ID: "6", SECTION_CREATION_ID: "66" }]), ["drop:2", "not-removed:4", "section:1", "unexpected:6"]);
+  assert.deepEqual(kinds([]), ["drop:1", "drop:2", "empty:"]);
 });

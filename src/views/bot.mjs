@@ -10,8 +10,8 @@ import { termLabel } from "../core/terms.mjs";
 import { addItem } from "../core/plan.mjs";
 import { KIND_LABEL, courseKind, describeDelay } from "../core/progress.mjs";
 import { sanitizeCommand, buildContext, draftSchedule, findSections, summarize, localIntent, cleanReply, historyText, isOnline, windowText, REFUSAL } from "../core/archerbot.mjs";
-import { fmtMeetings, fmtRange, profName, slotsState, colorVars } from "./format.mjs";
-import { toMinutes } from "../core/time.mjs";
+import { fmtMeetings, profName, slotsState, colorVars } from "./format.mjs";
+import { weekGrid } from "./week.mjs";
 
 const SUGGESTIONS = [
   ["Full load, mostly majors", "Give me a full 21-unit load with as many majors as possible"],
@@ -21,7 +21,6 @@ const SUGGESTIONS = [
   ["How delayed am I?", "How delayed am I?"],
   ["Drop refund deadline", "Until when can I drop a class and still get a refund?"]
 ];
-const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const PLURAL = { major: "Majors", ge: "GEs", lc: "Lasallian core", elective: "Electives", pe: "PE", nstp: "NSTP" };
 const MAX_STORED = 40;
 const DLSU_URL = /^https:\/\/([a-z0-9-]+\.)*dlsu\.edu\.ph\//i;
@@ -367,7 +366,7 @@ function draftCard(s, m) {
       <div class="bot-card-title"><strong>${plural(offerings.length, "course")} · ${c.units} units${onlineN ? html` · <span class="online-text">${onlineN} online</span>` : ""}</strong>${option.reasons?.length ? html`<span>${option.reasons.join(" · ")}</span>` : ""}</div>
       ${c.options.length > 1 ? html`<div class="segmented" role="group" aria-label="Options">${c.options.map((_, i) => html`<button aria-pressed="${(c.active || 0) === i}" data-action="option" data-id="${m.id}" data-index="${i}">${i + 1}</button>`)}</div>` : ""}
     </div>
-    ${miniWeek(offerings, s.saved.items || [])}
+    ${weekGrid([{ offerings, tone: "color" }, { offerings: s.saved.items || [], tone: "muted" }])}
     <div class="bot-rows">${offerings.map((o, i) => html`<div class="bot-row2" style="${colorVars(i % 8)}">
       <span class="dot"></span>
       <div class="r-main">
@@ -416,26 +415,6 @@ function progressCard(s) {
     ${a.available.length ? html`<div class="bot-list"><small>Can take now</small><div>${a.available.slice(0, 14).map((c) => html`<span class="chip ${c.status === "failed" ? "danger" : ""}" title="${KIND_LABEL[c.kind]}${c.unlocks ? ` · unlocks ${c.unlocks}` : ""}">${c.code}</span>`)}${a.available.length > 14 ? html`<span class="faint">+${a.available.length - 14}</span>` : ""}</div></div>` : ""}
     ${a.locked.length ? html`<div class="bot-list"><small>Locked</small><div>${a.locked.slice(0, 10).map((c) => html`<span class="chip" title="Needs ${c.missing.map((x) => x.code).join(", ")}">${icon("lock")}${c.code}</span>`)}${a.locked.length > 10 ? html`<span class="faint">+${a.locked.length - 10}</span>` : ""}</div></div>` : ""}
   </div>`;
-}
-
-/** Compact Mon–Sat week with the draft's classes (and already-saved ones, muted). */
-function miniWeek(offerings, saved) {
-  const blocks = [];
-  const add = (o, i, muted) => { for (const m of o.meetings || []) if (WEEK.includes(m.day)) blocks.push({ day: m.day, s: toMinutes(m.start), e: toMinutes(m.end), online: !!m.online, code: o.code, i, muted }); };
-  offerings.forEach((o, i) => add(o, i % 8, false));
-  saved.forEach((o) => add(o, null, true));
-  if (!blocks.length) return "";
-  const start = Math.min(...blocks.map((b) => b.s), 9 * 60);
-  const end = Math.max(...blocks.map((b) => b.e), 15 * 60);
-  const lo = Math.floor(start / 60) * 60, hi = Math.ceil(end / 60) * 60;
-  const pct = (t) => ((t - lo) / (hi - lo)) * 100;
-  const days = WEEK.filter((d) => d !== "Sat" || blocks.some((b) => b.day === "Sat"));
-  const hasOnline = blocks.some((b) => b.online && !b.muted);
-  const hasOnsite = blocks.some((b) => !b.online && !b.muted);
-  return html`<div class="bot-week" style="--cols:${days.length}">
-    ${days.map((d) => html`<div class="mw-day"><span class="mw-label">${d}</span><div class="mw-col">${blocks.filter((b) => b.day === d).map((b) => html`<i class="mw-block ${b.muted ? "muted" : ""} ${b.online ? "online" : ""}" style="top:${pct(b.s).toFixed(1)}%;height:${(pct(b.e) - pct(b.s)).toFixed(1)}%;${b.muted ? "" : colorVars(b.i)}" title="${b.code}${b.online ? " · online" : ""}"></i>`)}</div></div>`)}
-  </div>
-  <div class="mw-legend"><span>${fmtRange(`${String(lo / 60).padStart(2, "0")}:00`, `${String(hi / 60).padStart(2, "0")}:00`)}</span><span class="spacer"></span>${hasOnline ? html`<span><i class="sw online"></i>Online</span>` : ""}${hasOnsite ? html`<span><i class="sw"></i>On-site</span>` : ""}${saved.length ? html`<span><i class="sw muted"></i>Already saved</span>` : ""}</div>`;
 }
 
 // ---------------------------------------------------------------- chips

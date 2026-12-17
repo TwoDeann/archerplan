@@ -14,6 +14,7 @@ import { mountWatch } from "./views/watch.mjs";
 import { mountProgress } from "./views/progress.mjs";
 import { mountSettings } from "./views/settings.mjs";
 import { mountBot } from "./views/bot.mjs";
+import { mountEnlisted } from "./views/enlisted.mjs";
 import { renderOnboarding } from "./views/onboarding.mjs";
 import { openGenerator } from "./views/generator.mjs";
 import { openImport } from "./views/share.mjs";
@@ -21,6 +22,7 @@ import { initials, countdownText } from "./views/format.mjs";
 
 const VIEWS = {
   plan: { label: "Plan", icon: "calendar", mount: mountPlan },
+  enlisted: { label: "Enlisted", icon: "listCheck", mount: mountEnlisted },
   enlist: { label: "Enlist", icon: "zap", mount: mountEnlist },
   courses: { label: "Courses", icon: "book", mount: mountCourses },
   watch: { label: "Watchlist", icon: "bell", mount: mountWatch },
@@ -28,8 +30,8 @@ const VIEWS = {
   bot: { label: "ArcherBot", icon: "sparkle", mount: mountBot },
   settings: { label: "Settings", icon: "sliders", mount: mountSettings }
 };
-const ORDER = ["plan", "bot", "enlist", "courses", "watch", "progress", "settings"];
-const NAV = ["plan", "bot", "enlist", "courses", "watch", "progress"];
+const ORDER = ["plan", "enlisted", "enlist", "bot", "courses", "watch", "progress", "settings"];
+const NAV = ["plan", "enlisted", "enlist", "bot", "courses", "watch", "progress"];
 
 // Windows caption glyphs (Segoe Fluent Icons on 11, MDL2 Assets on 10).
 const CAPTION = html`<div class="caption" id="caption" role="group" aria-label="Window">
@@ -101,6 +103,7 @@ function sidebarMarkup(s) {
     let trail = "";
     if (name === "enlist" && s.auto.armed) trail = html`<span class="live-dot pulse" title="Auto-enlist is on"></span>`;
     if (name === "watch" && unseen) trail = html`<span class="count">${unseen}</span>`;
+    if (name === "enlisted") { const n = S.changeSet(s).count; if (n) trail = html`<span class="count" title="${n} change${n === 1 ? "" : "s"} waiting for you to confirm">${n}</span>`; }
     return html`<button class="nav-item" data-nav="${name}" aria-current="${s.view === name ? "page" : "false"}" title="${v.label} · Alt+${ORDER.indexOf(name) + 1}">${icon(v.icon)}<span class="nav-label">${v.label}</span>${trail}</button>`;
   });
   const account = s.session.account;
@@ -302,7 +305,7 @@ document.addEventListener("keydown", (event) => {
   const s = S.getState();
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); openPalette(); return; }
   if (s.phase !== "ready") return;
-  if (event.altKey && /^[1-7]$/.test(event.key)) { event.preventDefault(); S.navigate(ORDER[Number(event.key) - 1]); return; }
+  if (event.altKey && /^[1-8]$/.test(event.key)) { event.preventDefault(); S.navigate(ORDER[Number(event.key) - 1]); return; }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f" && s.view === "plan") { event.preventDefault(); mounted.instance?.focusAdd?.(); return; }
   if (typing || document.querySelector(".scrim")) return;
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !event.shiftKey) { event.preventDefault(); S.undo(); }

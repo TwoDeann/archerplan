@@ -165,6 +165,37 @@ var AP = (function () {
     };
   }
 
+  // Classes already saved for the open enlistment term, read fresh
+  // (GetAllDropDown RegisteredCourses). null when Archers Hub didn't send the list.
+  async function readRegistered(timeoutMs) {
+    const data = await post("/Enlistment_V2/GetAllDropDown/", {}, { timeoutMs: timeoutMs || 10000 });
+    if (!data || !Array.isArray(data.RegisteredCourses)) return null;
+    const rule = (data.EnlistmentRuleConfiguration || [])[0] || null;
+    const student = (data.StudentCurrentDetail || [])[0] || null;
+    const termId = String((rule && rule.ACADEMIC_SESSION_ID) || (student && student.ACADEMIC_SESSION_ID) || "");
+    return { termId, open: !!rule, items: data.RegisteredCourses.map((row) => normalizeRegistered(row, termId)).filter(Boolean) };
+  }
+
+  // The Save & Next safety check, run on the exact CourseSelectionList the page
+  // is about to send. Save & Next REPLACES the enlisted list, so anything left
+  // out is dropped. expect = { keep: [[courseId, sectionId or ""]], add: [[courseId, sectionId]],
+  // remove: [courseId], forced: [courseId] (checked by Archers Hub itself) }.
+  // Returns [] when the request does exactly what was confirmed.
+  function checkEnlistPayload(list, expect) {
+    const problems = [];
+    const sent = new Map();
+    for (const x of Array.isArray(list) ? list : []) sent.set(String(x && x.COURSE_CREATION_ID), String(x && x.SECTION_CREATION_ID));
+    if (!sent.size) problems.push({ kind: "empty", id: "" });
+    for (const [id, section] of expect.keep || []) {
+      if (!sent.has(String(id))) problems.push({ kind: "drop", id: String(id) });
+      else if (section && sent.get(String(id)) !== String(section)) problems.push({ kind: "section", id: String(id) });
+    }
+    for (const id of expect.remove || []) if (sent.has(String(id))) problems.push({ kind: "not-removed", id: String(id) });
+    const known = new Set([...(expect.keep || []).map((k) => String(k[0])), ...(expect.add || []).map((k) => String(k[0])), ...(expect.forced || []).map(String)]);
+    for (const id of sent.keys()) if (!known.has(id) && !(expect.remove || []).map(String).includes(id)) problems.push({ kind: "unexpected", id });
+    return problems;
+  }
+
   // Save & Next response codes from Enlistment_V2.js SubmitEnlistment (~line 3741).
   function describeSaveCode(raw) {
     const code = String(raw ?? "").trim();
@@ -224,5 +255,5 @@ var AP = (function () {
     await Promise.all(runners);
   }
 
-  return { DAY_MAP, text, pick, pickArray, to24, parseSchedule, expandDayLetters, modalityOf, parseSessionName, normalizeSession, normalizeCourse, normalizeOffering, normalizeRegistered, describeSaveCode, slotsFromLabel, sectionToken, post, pool };
+  return { DAY_MAP, text, pick, pickArray, to24, parseSchedule, expandDayLetters, modalityOf, parseSessionName, normalizeSession, normalizeCourse, normalizeOffering, normalizeRegistered, readRegistered, checkEnlistPayload, describeSaveCode, slotsFromLabel, sectionToken, post, pool };
 })();

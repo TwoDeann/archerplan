@@ -6,6 +6,7 @@ import { termLabel, describeRelation } from "../core/terms.mjs";
 import { countdownParts, formatManila, isoToManilaInput, manilaInputToIso } from "../core/time.mjs";
 import { diffAgainstSaved } from "../core/plan.mjs";
 import { fmtMeetings } from "./format.mjs";
+import { savePlanAdds } from "./enlisted.mjs";
 
 const local = { saving: false };
 
@@ -35,6 +36,7 @@ export function mountEnlist(root, headEl) {
     "check-window": async (e, el) => { el.disabled = true; await S.loadWindow(); el.disabled = false; },
     "refresh-saved": async (e, el) => { el.disabled = true; await S.loadSaved(); el.disabled = false; },
     "go-plan": () => S.navigate("plan"),
+    "go-enlisted": () => S.navigate("enlisted"),
     "open-portal": () => api.openPortal("enlistment"),
     "enlist-plan": (e, el) => S.setEnlistPlan(el.dataset.id),
     "clear-log": () => S.setState({ log: [] })
@@ -102,7 +104,7 @@ function diff(s) {
       ${d.keep.map((o) => html`<div class="row diff-row kept"><span class="code">${o.code}</span><span class="num">${o.section}</span><span class="muted ellipsis">${fmtMeetings(o)}</span><span class="faint saved-tag">${icon("lock", "sm")} Saved</span></div>`)}
       ${!d.add.length && !d.keep.length ? html`<div class="empty compact"><p>No classes placed.</p><button class="btn sm" data-action="go-plan">Open Plan</button></div>` : ""}
     </div>
-    ${d.changed.length ? html`<div class="group-foot"><div class="notice warn">${icon("warn")}<span>${d.changed.map((o) => o.code).join(", ")}: saved with another section. Change it in Archers Hub.</span></div></div>` : ""}`;
+    ${d.changed.length ? html`<div class="group-foot"><div class="notice warn">${icon("warn")}<span>${d.changed.map((o) => o.code).join(", ")}: enlisted in another section. Change it in Enlisted.</span><button class="btn sm" data-action="go-enlisted">Enlisted</button></div></div>` : ""}`;
 }
 
 function armCard(s) {
@@ -143,24 +145,23 @@ function logCard(s) {
   return html`<div class="group-head"><h2>Activity</h2><button class="btn ghost sm" data-action="clear-log">Clear</button></div><div class="log" role="log" aria-live="polite">${s.log.slice(0, 60).map((l) => html`<div class="log-row ${l.level}"><time class="num">${new Date(l.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</time><span>${l.message}</span></div>`)}</div>`;
 }
 
+// Adds the plan's unsaved classes through the same review as the Enlisted tab:
+// shows what's added and what stays, and sends the reviewed list so nothing
+// enlisted can be dropped.
 async function saveNow() {
   const s = S.getState();
   const items = S.enlistItems(s);
   if (!items.length) return;
-  if (!(await confirmDialog({ title: `Save ${plural(items.length, "class", "classes")}?`, message: "Saved classes stay. You Final Submit in Archers Hub.", confirmLabel: "Save" }))) return;
-  local.saving = true;
-  S.setState({});
-  const t0 = performance.now();
-  const res = await api.save(s.termId, items);
+  await S.loadSaved();
+  let t0 = performance.now();
+  const res = await savePlanAdds(S.enlistItems(), { onStart: () => { local.saving = true; t0 = performance.now(); S.setState({}); } });
   local.saving = false;
   S.setState({});
+  if (!res) return;
   if (res.ok && res.status === "saved") {
-    toast({ title: "Saved to Archers Hub", message: `${((res.elapsedMs || performance.now() - t0) / 1000).toFixed(1)} s`, tone: "success", timeout: 0, action: { label: "Open", run: () => api.openPortal("enlistment") } });
-    S.addLog("success", res.message || "Saved to Archers Hub.");
-    S.loadSaved();
-  } else {
-    toast({ title: "Not saved", message: res.message || "Try again.", tone: "error", timeout: 0 });
-    S.addLog("error", res.message || res.status || "Save failed.");
+    toast({ title: "Saved to Archers Hub", message: `${((res.elapsedMs || performance.now() - t0) / 1000).toFixed(1)} s · Final Submit is still yours`, tone: "success", timeout: 0, action: { label: "Enlisted", run: () => S.navigate("enlisted") } });
+  } else if (!res.ok) {
+    toast({ title: "Nothing was saved", message: res.message || "Try again.", tone: "error", timeout: 0 });
   }
 }
 

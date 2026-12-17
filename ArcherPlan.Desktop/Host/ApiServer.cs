@@ -206,7 +206,11 @@ internal sealed class ApiServer
                 if (method != "POST") { await WriteAsync(context, Bad("method", "POST required"), 405); return; }
                 if (!(input.ValueKind == JsonValueKind.Object && input.TryGetProperty("confirm", out var confirm) && confirm.ValueKind == JsonValueKind.True)) { await WriteAsync(context, Bad("confirm-required", "Confirm the save first.")); return; }
                 if (!_portal.IsConnected) { await WriteAsync(context, SignedOut()); return; }
-                await WriteAsync(context, await _enlistment.SaveAsync(Term(), Items(input)));
+                var remove = new List<string>();
+                if (input.TryGetProperty("remove", out var removeNode) && removeNode.ValueKind == JsonValueKind.Array)
+                    foreach (var id in removeNode.EnumerateArray()) if (id.ValueKind is JsonValueKind.String or JsonValueKind.Number && id.ToString() is { Length: > 0 } text) remove.Add(text);
+                var expect = input.TryGetProperty("expect", out var expectNode) && expectNode.ValueKind == JsonValueKind.Array ? expectNode.Clone() : default;
+                await WriteAsync(context, await _enlistment.SaveAsync(Term(), Items(input), remove.Count > 0 || expect.ValueKind == JsonValueKind.Array ? new EnlistChange(remove, expect) : null));
                 return;
             case "/api/enlistment/auto":
                 await WriteAsync(context, _enlistment.GetAutoJob(Term()));

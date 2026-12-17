@@ -411,8 +411,10 @@ function renderSections(s, pv) {
   const others = [...pv.offerings, ...pv.saved].filter((o) => String(o.courseCreationId) !== cid);
   let rows = all.map((o) => ({ o, clash: conflictsWith(o, others).length > 0, placed: item?.sectionCreationId === String(o.sectionCreationId) || savedOffering?.id === o.id, backup: (item?.backups || []).findIndex((b) => b.sectionCreationId === String(o.sectionCreationId)) }));
   const totalCount = rows.length;
-  if (local.modality === "f2f") rows = rows.filter((r) => r.o.modality !== "Online");
-  if (local.modality === "online") rows = rows.filter((r) => r.o.modality !== "F2F");
+  // Exact class types: Online = every meeting online, On-site = none online, Hybrid = both.
+  if (local.modality === "f2f") rows = rows.filter((r) => r.o.modality === "F2F");
+  if (local.modality === "online") rows = rows.filter((r) => r.o.modality === "Online");
+  if (local.modality === "hybrid") rows = rows.filter((r) => r.o.modality === "Hybrid");
   if (local.openOnly) rows = rows.filter((r) => r.placed || !(Number(r.o.capacity) > 0) || r.o.slots > 0);
   if (local.fitsOnly) rows = rows.filter((r) => r.placed || !r.clash);
   rows.sort((a, b) => (b.placed - a.placed) || (a.clash - b.clash) || ((b.o.slots > 0) - (a.o.slots > 0)) || String(a.o.section).localeCompare(String(b.o.section), undefined, { numeric: true }));
@@ -424,7 +426,7 @@ function renderSections(s, pv) {
       ${item ? html`<button class="btn ghost sm icon-only" data-action="course-menu" aria-label="Course options">${icon("more", "sm")}</button>` : ""}${closeBtn}</div>
     <div class="subtitle">${[info.name, credits ? `${credits} units` : "", totalCount ? plural(totalCount, "section") : ""].filter(Boolean).join(" · ")}</div>
     <div class="sections-filters">
-      <div class="segmented" role="group" aria-label="Class type">${[["all", "All"], ["f2f", "On-site"], ["online", "Online"]].map(([v, l]) => html`<button aria-pressed="${local.modality === v}" data-action="filter-modality" data-value="${v}">${l}</button>`)}</div>
+      <div class="segmented" role="group" aria-label="Class type">${[["all", "All"], ["f2f", "On-site"], ["online", "Online"], ["hybrid", "Hybrid"]].map(([v, l]) => html`<button aria-pressed="${local.modality === v}" data-action="filter-modality" data-value="${v}">${l}</button>`)}</div>
       <button class="chip ${local.openOnly ? "accent" : ""}" aria-pressed="${local.openOnly}" data-action="filter-open" title="Only sections with open slots">Open</button>
       <button class="chip ${local.fitsOnly ? "accent" : ""}" aria-pressed="${local.fitsOnly}" data-action="filter-fits" title="Only sections that fit your week">Fits</button>
     </div>
@@ -445,7 +447,7 @@ function sectionRows(rows, item, readOnly) {
     return html`<div class="section-row ${clash && !placed ? "conflict" : ""}" role="option" tabindex="0" aria-current="${placed}" aria-selected="${placed}" data-oid="${o.id}" ${readOnly ? "" : raw(`data-action="place"`)}>
       <div class="top"><span class="sec">${o.section}</span><span class="prof">${profName(o.professor)}</span>${ratingChip(o.professor, o.code)}</div>
       <div class="actions">${placed ? html`<span class="badge accent">${icon("check", "sm")} In plan</span>` : ""}${!readOnly && item?.sectionCreationId && !placed ? html`<button class="btn sm backup-toggle" aria-pressed="${backup >= 0}" data-action="toggle-backup" data-oid="${o.id}" title="Try this if your main section is full (B)">${backup >= 0 ? `Backup ${backup + 1}` : "Backup"}</button>` : ""}</div>
-      <div class="when"><span>${fmtMeetings(o)}</span>${roomText(o) ? html`<span class="faint">${roomText(o)}</span>` : ""}${o.modality === "Hybrid" ? html`<span class="badge online">Hybrid</span>` : ""}${clash && !placed ? html`<span class="badge danger">Overlaps</span>` : ""}</div>
+      <div class="when"><span>${fmtMeetings(o)}</span>${roomText(o) && o.modality !== "Online" ? html`<span class="faint">${roomText(o)}</span>` : ""}${o.modality === "Online" ? html`<span class="badge online">Online</span>` : o.modality === "Hybrid" ? html`<span class="badge hybrid">Hybrid</span>` : ""}${clash && !placed ? html`<span class="badge danger">Overlaps</span>` : ""}</div>
       <div class="slots-cell"><span class="slots ${slots.cls}"><span class="bar"><i style="width:${slots.pct}%"></i></span>${slots.text}</span></div>
     </div>`;
   })}</div>`;

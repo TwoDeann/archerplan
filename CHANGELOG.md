@@ -1,3 +1,12 @@
+## 1.2.2 — Enlisted tab, safe changes to enlisted classes, exact class-type filters
+
+- **Enlisted tab.** Shows the classes Archers Hub actually has saved for the term, separate from your plans, with a week view, units and on-campus days. While enlistment is open it re-checks every minute and tells you (in-app and with a Windows notification) if something changed in Archers Hub, like a dissolved section. When enlistment is closed it shows the last list it saw.
+- **Change enlisted classes safely.** Add a class, remove one, or change a section. Changes are staged first, and nothing is sent until you press **Review & confirm**: the dialog lists exactly what's added, changed and removed and what stays. Only those changes are sent. Classes that aren't part of the change are never touched.
+- **Guards against losing classes.** ArcherPlan reads your enlisted classes from Archers Hub right before saving and refuses to save if they changed since you reviewed them, if it can't read them, or if the request would drop or move a class you didn't confirm. A swap is all-or-nothing: if the new section can't be selected, the old one isn't removed. Removing every class isn't possible from ArcherPlan. Afterwards it re-checks Archers Hub and warns you if anything is missing.
+- **Auto-enlist only adds.** It can never remove or re-section an enlisted class.
+- **Save to Archers Hub** in Enlist uses the same review, so you see what stays before anything is saved.
+- **Class-type filters are exact.** Online shows only fully online sections; Hybrid sections now have their own filter and badge in the Plan sections list instead of showing under Online and On-site.
+
 ## 1.2.1 — ArcherBot understands you better, shows its work, and looks things up
 
 - **Smarter requests.** "As much online as possible" is now a preference instead of a hard rule, "at least 2 majors" is honoured first, and time limits can apply to on-site classes only ("no classes before 9 or after 3 if it's on-site"). When something can't be met, ArcherBot says exactly why (e.g. "CSARCH2: no online section, and no on-site section 9am–3pm", "STDISCM: needs CSALGCM").

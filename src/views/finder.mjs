@@ -136,7 +136,7 @@ function resultsMarkup(st) {
         <div class="fr-sections">${offerings.slice(0, 12).map((o) => {
           const slots = slotsState(o);
           const placed = item?.sectionCreationId === String(o.sectionCreationId);
-          return html`<div class="fr-row ${placed ? "placed" : ""}" role="button" tabindex="0" data-place="${o.id}" title="${placed ? "In your plan" : "Put this section in your plan"}"><span class="sec">${o.section}</span><span class="when">${fmtMeetings(o)}${o.modality === "Online" ? html` <span class="badge online">Online</span>` : o.modality === "Hybrid" ? html` <span class="badge online">Hybrid</span>` : ""}</span><span class="who"><span class="ellipsis">${profName(o.professor)}</span>${ratingChip(o.professor, o.code)}</span><span class="slots ${slots.cls}">${slots.text}</span>${placed ? icon("check", "sm") : html`<span class="fr-go">${icon("plus", "sm")}</span>`}</div>`;
+          return html`<div class="fr-row ${placed ? "placed" : ""}" role="button" tabindex="0" data-place="${o.id}" title="${placed ? "In your plan" : "Put this section in your plan"}"><span class="sec">${o.section}</span><span class="when">${fmtMeetings(o)}${o.modality === "Online" ? html` <span class="badge online">Online</span>` : o.modality === "Hybrid" ? html` <span class="badge hybrid">Hybrid</span>` : ""}</span><span class="who"><span class="ellipsis">${profName(o.professor)}</span>${ratingChip(o.professor, o.code)}</span><span class="slots ${slots.cls}">${slots.text}</span>${placed ? icon("check", "sm") : html`<span class="fr-go">${icon("plus", "sm")}</span>`}</div>`;
         })}${offerings.length > 12 ? html`<div class="fr-more faint">${plural(offerings.length - 12, "more section")}</div>` : ""}</div>
       </div>`;
     })}`
